@@ -61,6 +61,15 @@ export default function ModePicker({
     return () => clearTimeout(timer);
   }, [visible, selectedIndex, width]);
 
+  const goTo = (index: number) => {
+    const next = Math.max(0, Math.min(VARIATIONS.length - 1, index));
+    setPageIndex(next);
+    scroller.current?.scrollTo({ x: next * width, animated: true });
+  };
+
+  // Arrows only where there is room beside the content; phones swipe.
+  const showArrows = width >= 600;
+
   return (
     <Modal
       visible={visible}
@@ -88,14 +97,19 @@ export default function ModePicker({
           </Text>
         </View>
 
+        <View style={styles.pager}>
         <ScrollView
           ref={scroller}
           horizontal
           pagingEnabled
           showsHorizontalScrollIndicator={false}
-          onMomentumScrollEnd={(e) => {
+          // onScroll, not onMomentumScrollEnd: react-native-web never fires
+          // momentum events, which left the page index stuck at 0 on web.
+          scrollEventThrottle={16}
+          onScroll={(e) => {
             const next = Math.round(e.nativeEvent.contentOffset.x / width);
-            setPageIndex(Math.max(0, Math.min(VARIATIONS.length - 1, next)));
+            const clamped = Math.max(0, Math.min(VARIATIONS.length - 1, next));
+            if (clamped !== pageIndex) setPageIndex(clamped);
           }}
           style={styles.pager}
         >
@@ -164,6 +178,29 @@ export default function ModePicker({
             );
           })}
         </ScrollView>
+        {showArrows && pageIndex > 0 && (
+          <TouchableOpacity
+            testID="mode-picker-prev"
+            style={[styles.arrow, styles.arrowLeft]}
+            onPress={() => goTo(pageIndex - 1)}
+            accessibilityRole="button"
+            accessibilityLabel="Previous mode"
+          >
+            <Text style={styles.arrowText}>‹</Text>
+          </TouchableOpacity>
+        )}
+        {showArrows && pageIndex < VARIATIONS.length - 1 && (
+          <TouchableOpacity
+            testID="mode-picker-next"
+            style={[styles.arrow, styles.arrowRight]}
+            onPress={() => goTo(pageIndex + 1)}
+            accessibilityRole="button"
+            accessibilityLabel="Next mode"
+          >
+            <Text style={styles.arrowText}>›</Text>
+          </TouchableOpacity>
+        )}
+        </View>
 
         <View style={styles.dots}>
           {VARIATIONS.map((mode, index) => (
@@ -274,6 +311,17 @@ const styles = StyleSheet.create({
   headerLabel: { color: COLORS.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 3 },
   headerCount: { width: 44, textAlign: 'center', color: COLORS.goldLight, fontSize: 12 },
   pager: { flex: 1 },
+  arrow: {
+    position: 'absolute',
+    top: '40%',
+    width: 48, height: 48, borderRadius: 24,
+    borderWidth: 1, borderColor: COLORS.borderAccent,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  arrowLeft: { left: 20 },
+  arrowRight: { right: 20 },
+  arrowText: { color: COLORS.goldLight, fontSize: 28, lineHeight: 32 },
   page: { alignItems: 'center', paddingHorizontal: 28, paddingTop: 4, flexGrow: 1 },
   eyebrow: {
     color: COLORS.gold, fontSize: 10, fontWeight: '800', letterSpacing: 3, marginTop: 10,
