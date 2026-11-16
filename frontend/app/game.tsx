@@ -1754,6 +1754,7 @@ export default function GameScreen() {
             currentRound={gameState.current_round}
             totalRounds={gameState.total_rounds}
             restrictedBids={gameState.restricted_bids || []}
+            turnKey={`${gameState.current_round}-${gameState.current_player_index}`}
             priorBids={players
               .filter((player) => player.has_bid && player.bid !== null)
               .map((player) => ({ id: player.id, name: player.name, bid: player.bid as number }))}

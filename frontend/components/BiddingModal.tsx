@@ -9,6 +9,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { COLORS, SUIT_SYMBOLS, CardStyle } from '../utils/theme';
 import PlayingCard, { CardData } from './PlayingCard';
+import { firstLegalBid, reconcileBid } from '../utils/bidSelection';
 
 interface BiddingModalProps {
   visible: boolean;
@@ -18,6 +19,8 @@ interface BiddingModalProps {
   currentRound: number;
   totalRounds: number;
   restrictedBids: number[];
+  /** Changes once per prediction turn (round + bidder index). Re-initialises the draft. */
+  turnKey: string;
   onPlaceBid: (bid: number) => void;
   cardStyle?: CardStyle;
   /** Seconds left on the server move timer; turns red ≤3s. */
@@ -28,7 +31,7 @@ interface BiddingModalProps {
 
 export default function BiddingModal({
   visible, yourHand, cardsThisRound, trumpSuit,
-  currentRound, totalRounds, restrictedBids, onPlaceBid,
+  currentRound, totalRounds, restrictedBids, turnKey, onPlaceBid,
   cardStyle = 'minimal', secondsLeft = null,
   submitting = false,
   priorBids = [],
@@ -51,10 +54,11 @@ export default function BiddingModal({
     AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => {});
   }, []);
 
+  // Init once per prediction turn. `restrictedBids` is deliberately NOT a
+  // dependency: room snapshots replace that array on every packet.
   useEffect(() => {
     if (!visible) return;
-    const first = bidOptions.find(b => !restrictedSet.has(b)) ?? 0;
-    setSelectedBid(first);
+    setSelectedBid(firstLegalBid(cardsThisRound, restrictedBids));
     if (reduceMotion) {
       entrance.setValue(1);
       return;
@@ -66,7 +70,13 @@ export default function BiddingModal({
       bounciness: 7,
       useNativeDriver: true,
     }).start();
-  }, [visible, bidOptions, entrance, reduceMotion, restrictedSet]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, turnKey, cardsThisRound, entrance, reduceMotion]);
+
+  // Only move the draft when it has become illegal.
+  useEffect(() => {
+    setSelectedBid((current) => reconcileBid(current, cardsThisRound, restrictedBids));
+  }, [restrictedSet, cardsThisRound, restrictedBids]);
 
   const animateBid = () => {
     if (reduceMotion) return;
