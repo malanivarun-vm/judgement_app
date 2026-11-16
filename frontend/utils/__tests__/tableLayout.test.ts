@@ -75,3 +75,12 @@ test('local chair stays inside the stage', () => {
   assert.ok(local.left >= -1 && local.left + width <= 361);
   assert.ok(local.top >= -1 && local.top + height <= 401);
 });
+test('seat avatar shrinks at six or more opponents', () => {
+  assert.equal(seatSize(5, 360).avatar, 24);
+  assert.equal(seatSize(6, 360).avatar, 18);
+});
+
+test('seat height leaves room for a name line', () => {
+  assert.equal(seatSize(6, 360).height, 76);
+});
+

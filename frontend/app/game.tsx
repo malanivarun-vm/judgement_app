@@ -31,6 +31,7 @@ import PlayingCard from '../components/PlayingCard';
 import BiddingModal from '../components/BiddingModal';
 import HandDisplay from '../components/HandDisplay';
 import { rankPlayers, winnerLine } from '../utils/standings';
+import { trumpLabel } from '../utils/suits';
 import ScoreBoard from '../components/ScoreBoard';
 import OpponentSeat from '../components/OpponentSeat';
 import ReactionOverlay, { IncomingReaction } from '../components/ReactionOverlay';
@@ -1360,7 +1361,6 @@ export default function GameScreen() {
   const trumpColor = gameState.trump_suit
     ? SUIT_DISPLAY_COLORS[gameState.trump_suit] || '#FFF'
     : COLORS.textSecondary;
-  const trumpSymbol = gameState.trump_suit ? SUIT_SYMBOLS[gameState.trump_suit] || '' : '—';
   const showBiddingModal = phase === 'bidding' && isMyTurn;
   const totalBids = players.filter((p) => p.has_bid).reduce((sum, p) => sum + (p.bid ?? 0), 0);
   const showTrumpSelection = phase === 'trump_selection' || phase === 'trump_selection_v3';
@@ -1465,11 +1465,7 @@ export default function GameScreen() {
             <View style={styles.statusCluster}>
               <StatusPill
                 label="Trump"
-                value={
-                  gameState.trump_suit
-                    ? `${trumpSymbol} ${gameState.trump_suit.charAt(0).toUpperCase() + gameState.trump_suit.slice(1)}`
-                    : '—'
-                }
+                value={trumpLabel(gameState.trump_suit)}
                 valueStyle={{ color: trumpColor }}
                 primary
               />
@@ -1504,7 +1500,7 @@ export default function GameScreen() {
               reduceMotion={reduceMotion}
             />
             {stageSize.w > 0 && (() => {
-              const { width: seatW, height: seatH } = seatSize(opponents.length, stageSize.w);
+              const { width: seatW, height: seatH, avatar: seatAvatar } = seatSize(opponents.length, stageSize.w);
               const positions = seatPositions(opponents.length, stageSize.w, stageSize.h, seatW, seatH);
               return (
                 <>
@@ -1633,6 +1629,11 @@ export default function GameScreen() {
                         isDealer={gameState.dealer_index === oppIdx}
                         phase={phase}
                         style={{ ...positions[index], width: seatW, minHeight: seatH }}
+                        compact={opponents.length >= 6}
+                        avatarSize={seatAvatar}
+                        bidHistory={(gameState.round_history || [])
+                          .filter((rh: any) => rh.scores?.[opp.id])
+                          .map((rh: any) => ({ round: rh.round, bid: rh.scores[opp.id].bid, tricks_won: rh.scores[opp.id].tricks_won }))}
                       />
                     );
                   })}
@@ -2292,7 +2293,9 @@ const styles = StyleSheet.create({
   statusPillPrimary: {
     borderColor: COLORS.borderAccent,
     backgroundColor: 'rgba(212,175,55,0.08)',
-    flexBasis: '46%',
+    flexBasis: 'auto',
+    flexShrink: 0,
+    minWidth: 108,
   },
   statusPillValuePrimary: {
     fontSize: 15,

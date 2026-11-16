@@ -11,10 +11,10 @@ export interface SeatPos {
 const ARC_START_DEG = 148; // lower-left
 const ARC_END_DEG = 392;   // lower-right (32° past 360)
 
-export function seatSize(count: number, stageW: number): { width: number; height: number } {
+export function seatSize(count: number, stageW: number): { width: number; height: number; avatar: number } {
   // Narrower seats when the top arc gets crowded (5-6 opponents).
   const width = count >= 5 ? Math.min(104, Math.max(88, Math.floor(stageW / 3.6))) : Math.min(120, Math.max(96, Math.floor(stageW / 3.2)));
-  return { width, height: 64 };
+  return { width, height: 76, avatar: count >= 6 ? 18 : 24 };
 }
 
 function radii(stageW: number, stageH: number, seatW: number, seatH: number) {

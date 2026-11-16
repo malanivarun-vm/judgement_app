@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
+  Pressable,
   View,
   Text,
   StyleSheet,
@@ -27,20 +28,34 @@ export interface SeatPlayer {
   bot_personality?: string | null;
 }
 
+export interface BidHistoryEntry { round: number; bid: number; tricks_won: number }
+
 interface Props {
   player: SeatPlayer;
   isTurn: boolean;
   isDealer: boolean;
   phase: string;
   style?: ViewStyle;
+  /** Seven-seat tables: smaller avatar. */
+  compact?: boolean;
+  avatarSize?: number;
+  bidHistory?: BidHistoryEntry[];
 }
 
-export default function OpponentSeat({ player, isTurn, isDealer, phase, style }: Props) {
+export default function OpponentSeat({ player, isTurn, isDealer, phase, style, compact, avatarSize, bidHistory }: Props) {
   const focus = useRef(new Animated.Value(isTurn ? 1 : 0)).current;
   const reactionPop = useRef(new Animated.Value(0)).current;
   const previousTricks = useRef(player.tricks_won);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [reaction, setReaction] = useState('');
+  const [detailOpen, setDetailOpen] = useState(false);
+  const detailTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showDetail = () => {
+    setDetailOpen(true);
+    if (detailTimer.current) clearTimeout(detailTimer.current);
+    detailTimer.current = setTimeout(() => setDetailOpen(false), 2000);
+  };
+  useEffect(() => () => { if (detailTimer.current) clearTimeout(detailTimer.current); }, []);
   const hasBid = player.has_bid || player.bid !== null;
   const st = hasBid ? bidStatus(player.bid, player.tricks_won) : 'pending';
   const statusLabel = BID_STATUS_LABELS[st];
@@ -98,18 +113,22 @@ export default function OpponentSeat({ player, isTurn, isDealer, phase, style }:
         },
       ]}
     >
-      <View style={styles.topRow}>
-        <View style={[styles.avatar, isTurn && styles.avatarActive]}>
-          <Text style={styles.avatarText}>
-            {player.is_bot ? '♟' : player.name[0]?.toUpperCase()}
-          </Text>
+      <Pressable onPress={showDetail} accessibilityLabel={`${player.name}, tap for details`} style={{ gap: 3 }}>
+        <View style={styles.topRow}>
+          <View style={[styles.avatar, { width: avatarSize ?? 24, height: avatarSize ?? 24, borderRadius: (avatarSize ?? 24) / 2 }, isTurn && styles.avatarActive]}>
+            <Text style={[styles.avatarText, compact && { fontSize: 9 }]}>
+              {player.is_bot ? '♟' : player.name[0]?.toUpperCase()}
+            </Text>
+          </View>
+          {(player.streak ?? 0) >= 2 && (
+            <Text style={styles.streakBadge}>🔥{player.streak}</Text>
+          )}
+          {isDealer && <Text style={styles.dealerBadge}>D</Text>}
         </View>
-        <Text style={styles.name} numberOfLines={1}>{player.name}</Text>
-        {(player.streak ?? 0) >= 2 && (
-          <Text style={styles.streakBadge}>🔥{player.streak}</Text>
-        )}
-        {isDealer && <Text style={styles.dealerBadge}>D</Text>}
-      </View>
+        <Text style={[styles.name, compact && styles.nameCompact]} numberOfLines={1} ellipsizeMode="tail">
+          {player.name}
+        </Text>
+      </Pressable>
       <View style={styles.bottomRow}>
         {hasBid ? (
           <Text style={[styles.bidLine, { color: BID_STATUS_COLORS[st] }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
@@ -143,6 +162,16 @@ export default function OpponentSeat({ player, isTurn, isDealer, phase, style }:
           {reaction}
         </Animated.Text>
       ) : null}
+      {detailOpen && (
+        <View style={styles.detail} pointerEvents="none">
+          <Text style={styles.detailName}>{player.name}</Text>
+          <Text style={styles.detailLine}>
+            {bidHistory && bidHistory.length > 0
+              ? bidHistory.map((h) => `R${h.round} ${h.bid}/${h.tricks_won}`).join(' · ')
+              : 'No games finished yet'}
+          </Text>
+        </View>
+      )}
     </Animated.View>
   );
 }
@@ -199,8 +228,24 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontSize: 12,
     fontWeight: '800',
-    flex: 1,
   },
+  nameCompact: { fontSize: 11, letterSpacing: -0.2 },
+  detail: {
+    position: 'absolute',
+    bottom: '100%',
+    left: -8,
+    right: -8,
+    marginBottom: 6,
+    padding: 8,
+    borderRadius: 10,
+    backgroundColor: '#0F2418',
+    borderWidth: 1,
+    borderColor: 'rgba(212,175,55,0.45)',
+    zIndex: 20,
+    elevation: 12,
+  },
+  detailName: { color: COLORS.goldLight, fontSize: 12, fontWeight: '800' },
+  detailLine: { color: COLORS.textSecondary, fontSize: 10, marginTop: 2 },
   dealerBadge: {
     color: COLORS.gold,
     fontSize: 9,
