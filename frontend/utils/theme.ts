@@ -19,14 +19,8 @@ export const SUIT_DISPLAY_COLORS: Record<string, string> = {
   clubs:    '#FFFFFF',
 };
 
-export const CARD_SIZES = {
-  hand:  { width: 52, height: 74  },
-  trick: { width: 44, height: 62  },
-  small: { width: 32, height: 46  },
-  bid:   { width: 44, height: 62  },
-} as const;
-
-export type CardSizeKey = keyof typeof CARD_SIZES;
+export { CARD_SIZES } from './cardSizes';
+export type { CardSizeKey } from './cardSizes';
 
 /** minimal — rank + large center pip
  *  pips    — real pip positions per rank

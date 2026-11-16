@@ -13,7 +13,9 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import PlayingCard, { CardData } from './PlayingCard';
-import { COLORS, CardStyle, CARD_SIZES } from '../utils/theme';
+import { COLORS, CardStyle } from '../utils/theme';
+import { handLayout, HAND_GAP, HAND_CHROME } from '../utils/handLayout';
+import { CARD_SIZES } from '../utils/cardSizes';
 
 interface HandDisplayProps {
   hand: CardData[];
@@ -25,20 +27,6 @@ interface HandDisplayProps {
   showLabel?: boolean;
   /** Tints the label gold when it's the local player's turn. */
   labelActive?: boolean;
-}
-
-const GAP = 6;
-// Horizontal chrome around the grid: tableShell 12+12, handDock 8+8,
-// container 12+12 = 64. Keep in sync with game.tsx if those paddings change.
-const H_CHROME = 64;
-
-/** Scale factor (≤1) so `count` cards fit in ≤2 rows of the available width. */
-export function handCardScale(count: number, screenWidth: number): number {
-  if (count <= 0) return 1;
-  const perRow = count <= 6 ? count : Math.ceil(count / 2);
-  const available = Math.max(160, screenWidth - H_CHROME) - (perRow - 1) * GAP;
-  const fitWidth = Math.floor(available / perRow);
-  return Math.min(1, fitWidth / CARD_SIZES.hand.width);
 }
 
 function DealtCard({
@@ -216,7 +204,10 @@ export default function HandDisplay({
   const { width } = useWindowDimensions();
   const [reduceMotion, setReduceMotion] = useState(false);
   const isPlayPhase = phase === 'playing';
-  const scale = handCardScale(hand.length, width);
+  const layout = handLayout(hand.length, width - HAND_CHROME);
+  const scale = layout.scale;
+  const rowHeight = Math.round(CARD_SIZES.hand.height * scale);
+  const gridMaxHeight = layout.rows * rowHeight + (layout.rows - 1) * HAND_GAP + 20;
 
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => {});
@@ -231,7 +222,7 @@ export default function HandDisplay({
       )}
 
       <ScrollView
-        style={styles.scroll}
+        style={[styles.scroll, { maxHeight: Math.min(gridMaxHeight, 260) }]}
         contentContainerStyle={styles.grid}
         showsVerticalScrollIndicator={false}
         nestedScrollEnabled
@@ -285,13 +276,11 @@ const styles = StyleSheet.create({
   labelActive: {
     color: COLORS.goldLight,
   },
-  scroll: {
-    maxHeight: 210,
-  },
+  scroll: {},
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: GAP,
+    gap: HAND_GAP,
     justifyContent: 'center',
     paddingTop: 14,
     paddingBottom: 6,

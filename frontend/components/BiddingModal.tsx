@@ -4,11 +4,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated, View, Text, TouchableOpacity, StyleSheet,
-  Modal, Platform, AccessibilityInfo, ScrollView,
+  Modal, Platform, AccessibilityInfo, ScrollView, useWindowDimensions,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { COLORS, SUIT_SYMBOLS, CardStyle } from '../utils/theme';
 import PlayingCard, { CardData } from './PlayingCard';
+import { handLayout, HAND_GAP } from '../utils/handLayout';
 import { firstLegalBid, reconcileBid } from '../utils/bidSelection';
 
 interface BiddingModalProps {
@@ -48,7 +49,10 @@ export default function BiddingModal({
   const trumpSymbol = trumpSuit ? SUIT_SYMBOLS[trumpSuit] || '' : '';
   const trumpColor  = trumpSuit === 'hearts' || trumpSuit === 'diamonds' ? COLORS.suitRed : '#FFFFFF';
 
-  const cardSize = yourHand.length > 8 ? 'small' : 'bid';
+  const { width } = useWindowDimensions();
+  // overlay padding 16+16, sheet maxWidth 380, sheet padding 16+16
+  const previewWidth = Math.min(width - 32, 380) - 32;
+  const preview = handLayout(yourHand.length, previewWidth);
 
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => {});
@@ -163,7 +167,7 @@ export default function BiddingModal({
             {yourHand.map((c, i) => (
               <PlayingCard
                 key={`${c.rank}-${c.suit}-${i}`}
-                card={c} size={cardSize} cardStyle={cardStyle} disabled
+                card={c} size="hand" scale={preview.scale} cardStyle={cardStyle} disabled
               />
             ))}
           </ScrollView>
@@ -301,7 +305,7 @@ const styles = StyleSheet.create({
     borderRadius: 26,
     borderWidth: 1,
     borderColor: 'rgba(212,175,55,0.28)',
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingTop: 20,
     paddingBottom: 26,
     shadowColor: '#000',
@@ -319,7 +323,7 @@ const styles = StyleSheet.create({
   handScroll: { maxHeight: 180 },
   handGrid: {
     flexDirection: 'row', flexWrap: 'wrap',
-    gap: 5, justifyContent: 'center', paddingTop: 4, paddingBottom: 8,
+    gap: HAND_GAP, justifyContent: 'center', paddingTop: 4, paddingBottom: 8,
   },
 
   divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginVertical: 16 },
