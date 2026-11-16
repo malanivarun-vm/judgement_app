@@ -1946,11 +1946,9 @@ export default function GameScreen() {
                   {totalBids} predicted for {gameState.cards_this_round} {gameState.cards_this_round === 1 ? 'round' : 'rounds'}
                 </Text>
                 <Text style={[styles.bidLockVerdict, { color: isTightGame ? COLORS.danger : COLORS.info }]}>
-                  {totalBids === gameState.cards_this_round
-                    ? 'Exact'
-                    : isTightGame
-                      ? `${totalBids - gameState.cards_this_round} too many`
-                      : `${gameState.cards_this_round - totalBids} to spare`}
+                  {isTightGame
+                    ? `${totalBids - gameState.cards_this_round} too many`
+                    : `${gameState.cards_this_round - totalBids} to spare`}
                 </Text>
                 <Text style={styles.bidLockExplain}>
                   {isTightGame

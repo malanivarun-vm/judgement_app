@@ -29,7 +29,7 @@ export default function BidTensionMeter({
 
   // Plain words: how many more (or fewer) wins were predicted than there
   // are rounds to win in this game.
-  const verdict = diff === 0 ? 'EXACT' : tight ? `${diff} TOO MANY` : `${diff} TO SPARE`;
+  const verdict = tight ? `${diff} TOO MANY` : `${diff} TO SPARE`;
   const color = tight ? COLORS.danger : COLORS.info;
   const chipTextColor = tight ? '#FFFFFF' : '#06110b';
 
