@@ -1076,7 +1076,7 @@ export default function GameScreen() {
               disabled={!isHost}
               activeOpacity={0.8}
             >
-              <Text style={styles.trayChipLabel}>PACE</Text>
+              <Text style={styles.trayChipLabel} numberOfLines={1}>PACE</Text>
               <Text style={styles.trayChipValue} numberOfLines={1}>{pace.label}</Text>
             </TouchableOpacity>
 
@@ -1086,7 +1086,7 @@ export default function GameScreen() {
               onPress={() => setLobbySheet('sound')}
               activeOpacity={0.8}
             >
-              <Text style={styles.trayChipLabel}>SOUND</Text>
+              <Text style={styles.trayChipLabel} numberOfLines={1}>SOUND</Text>
               <Text style={styles.trayChipValue} numberOfLines={1}>
                 {pack.icon} {pack.label}
               </Text>
@@ -1098,7 +1098,7 @@ export default function GameScreen() {
               onPress={() => setLobbyChatOpen(true)}
               activeOpacity={0.8}
             >
-              <Text style={styles.trayChipLabel}>TABLE TALK</Text>
+              <Text style={styles.trayChipLabel} numberOfLines={1}>TABLE TALK</Text>
               <Text style={styles.trayChipValue} numberOfLines={1}>
                 {feed.length > 0 ? `${feed.length} messages` : 'Say hello'}
               </Text>
@@ -2920,17 +2920,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.borderGlass,
     backgroundColor: COLORS.surfaceGlass,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     paddingVertical: 8,
     justifyContent: 'center',
-    gap: 2,
+    gap: 3,
   },
   trayChipLocked: { opacity: 0.55 },
   trayChipLabel: {
-    color: COLORS.textSecondary,
-    fontSize: 8,
+    color: COLORS.gold,
+    fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 1.4,
+    // Tight enough that TABLE TALK stays on one line at 320 wide.
+    letterSpacing: 0.4,
   },
   trayChipValue: {
     color: COLORS.text,
