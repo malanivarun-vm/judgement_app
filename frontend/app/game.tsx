@@ -654,7 +654,8 @@ export default function GameScreen() {
     setLeaveMenuOpen(true);
   };
 
-  const sendAction = async (action: any, haptic: 'selection' | 'light' | 'medium' | 'success' = 'selection') => {
+  /** Resolves false when the action was not sent (socket down, or another action is pending). */
+  const sendAction = async (action: any, haptic: 'selection' | 'light' | 'medium' | 'success' = 'selection'): Promise<boolean> => {
     const guardedActions = new Set([
       'start_game', 'place_bid', 'play_card', 'call_trump',
       'next_round', 'new_game', 'force_action', 'add_bot', 'remove_bot',
@@ -662,15 +663,16 @@ export default function GameScreen() {
     ]);
     if (ws.current?.readyState !== WebSocket.OPEN) {
       setError('Reconnecting — your move was not sent');
-      return;
+      return false;
     }
     if (guardedActions.has(action.action)) {
-      if (pendingActionRef.current) return;
+      if (pendingActionRef.current) return false;
       pendingActionRef.current = action.action;
       setPendingAction(action.action);
     }
     await fireHaptic(haptic);
     send(action);
+    return true;
   };
 
   const returnToLobby = () => {
@@ -823,7 +825,7 @@ export default function GameScreen() {
           <Text style={styles.loadingText}>
             {error || (connected ? 'Loading game...' : 'Connecting...')}
           </Text>
-          {error && (
+          {!!error && (
             <TouchableOpacity style={styles.outlineButton} onPress={() => router.replace('/')}>
               <Text style={styles.outlineButtonText}>Back to Home</Text>
             </TouchableOpacity>
@@ -1788,7 +1790,13 @@ export default function GameScreen() {
                   ? playableIndices
                   : null
               }
-              onPlayCard={(card) => void sendAction({ action: 'play_card', card }, 'medium')}
+              onPlayCard={(card) => {
+                // HandDisplay hides the card as it is thrown. If the play never
+                // left the device, no server reply will come to unhide it.
+                void sendAction({ action: 'play_card', card }, 'medium').then((sent) => {
+                  if (!sent) setPlayResolutionKey((value) => value + 1);
+                });
+              }}
               phase={phase}
               labelActive={isMyTurn}
             />

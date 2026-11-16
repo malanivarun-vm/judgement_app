@@ -29,3 +29,23 @@ Date: 2026-11-16. Same method (headless Chromium, 360x740).
 | Table and lobby "⋯" menu opens with Sound, Haptics, How to play, Leave table | pass |
 | Sound off on home gives a silent table; sound on from the table menu gives audio | not checked (headless browser has no audio) |
 | Haptics off gives no vibration | not checked (needs a phone) |
+
+## Stage 3
+
+Date: 2026-11-16. Same method (headless Chromium, 390x844 unless stated).
+
+| Check | Result |
+|---|---|
+| Four deck previews in Settings; Engraved selectable | pass |
+| Engraved faces in a 17-card bidding preview (ringed centre glyph, framed face cards) | pass |
+| Tapped card flies to the trick slot; one visible copy in every captured frame | pass |
+| Hand cards no longer re-deal after each play | pass |
+| Collected trick shrinks toward the winning opponent's seat | pass (one seat observed; all seat vectors covered by unit test) |
+| Console free of "Unexpected text node" on the connecting screen | pass |
+| Each deck style on the table at 320/360/430 | not run |
+| Local player wins a trick (pile moves down) | not observed |
+| Rejected play makes the hidden card reappear | not exercised |
+| Reduce motion skips both animations | not exercised |
+| Real Android phone, sound, haptics, stacked modals | not run |
+
+Final gate: `tsc --noEmit` exit 0, `expo lint` clean, `npm test` 80/80.
