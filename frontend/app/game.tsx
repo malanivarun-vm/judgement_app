@@ -2295,10 +2295,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(212,175,55,0.08)',
     flexBasis: 'auto',
     flexShrink: 0,
-    minWidth: 108,
   },
   statusPillValuePrimary: {
-    fontSize: 15,
+    fontSize: 14,
   },
   connDot: {
     width: 10,

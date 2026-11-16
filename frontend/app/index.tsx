@@ -664,7 +664,11 @@ const styles = StyleSheet.create({
     paddingBottom: 18,
   },
   actionSectionNarrow: {
-    flex: 0,
+    // Not `flex: 0`: react-native-web expands that to a zero basis, which
+    // collapses the stacked sections onto each other.
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
     width: '100%',
   },
   actionDivider: {

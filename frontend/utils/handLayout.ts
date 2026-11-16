@@ -18,7 +18,9 @@ export function handLayout(count: number, availableWidth: number): HandLayout {
   let last: HandLayout = { scale: MIN_HAND_SCALE, rows: MAX_ROWS, perRow: Math.ceil(count / MAX_ROWS) };
   for (let rows = startRows; rows <= MAX_ROWS; rows++) {
     const perRow = Math.ceil(count / rows);
-    const fit = (avail - (perRow - 1) * HAND_GAP) / perRow;
+    // Whole pixels: PlayingCard rounds its width, and a card that rounds up
+    // by a fraction pushes the last card of the row onto a new line.
+    const fit = Math.floor((avail - (perRow - 1) * HAND_GAP) / perRow);
     const scale = Math.min(1, fit / CARD_SIZES.hand.width);
     last = { scale, rows, perRow };
     if (scale >= MIN_HAND_SCALE) return last;

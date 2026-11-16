@@ -81,6 +81,10 @@ test('seat avatar shrinks at six or more opponents', () => {
 });
 
 test('seat height leaves room for a name line', () => {
-  assert.equal(seatSize(6, 360).height, 76);
+  assert.equal(seatSize(4, 360).height, 76);
+});
+
+test('compact seats are shorter so six seats fit a short stage', () => {
+  assert.equal(seatSize(6, 360).height, 68);
 });
 

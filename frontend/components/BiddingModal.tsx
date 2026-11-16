@@ -10,6 +10,7 @@ import * as Haptics from 'expo-haptics';
 import { COLORS, SUIT_SYMBOLS, CardStyle } from '../utils/theme';
 import PlayingCard, { CardData } from './PlayingCard';
 import { handLayout, HAND_GAP } from '../utils/handLayout';
+import { CARD_SIZES } from '../utils/cardSizes';
 import { firstLegalBid, reconcileBid } from '../utils/bidSelection';
 
 interface BiddingModalProps {
@@ -53,6 +54,10 @@ export default function BiddingModal({
   // overlay padding 16+16, sheet maxWidth 380, sheet padding 16+16
   const previewWidth = Math.min(width - 32, 380) - 32;
   const preview = handLayout(yourHand.length, previewWidth);
+  const previewMaxHeight = Math.min(
+    preview.rows * Math.round(CARD_SIZES.hand.height * preview.scale) + (preview.rows - 1) * HAND_GAP + 12,
+    200,
+  );
 
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => {});
@@ -159,7 +164,7 @@ export default function BiddingModal({
             Your hand · {yourHand.length} cards
           </Text>
           <ScrollView
-            style={styles.handScroll}
+            style={[styles.handScroll, { maxHeight: previewMaxHeight }]}
             contentContainerStyle={styles.handGrid}
             showsVerticalScrollIndicator={false}
             nestedScrollEnabled
@@ -320,7 +325,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary, fontSize: 10, fontWeight: '800',
     letterSpacing: 1.4, textTransform: 'uppercase', marginBottom: 8,
   },
-  handScroll: { maxHeight: 180 },
+  handScroll: {},
   handGrid: {
     flexDirection: 'row', flexWrap: 'wrap',
     gap: HAND_GAP, justifyContent: 'center', paddingTop: 4, paddingBottom: 8,

@@ -56,3 +56,16 @@ test('the bidding preview fits 17 cards at the supported phone widths without br
     assert.ok(rowWidth <= available + 0.5, `${w}: row ${rowWidth}, available ${available}`);
   }
 });
+
+test('rendered card widths (rounded to whole pixels) still fit the row', () => {
+  for (const w of [320, 360, 390, 430]) {
+    for (const n of [7, 10, 13, 17]) {
+      for (const available of [w - HAND_CHROME, Math.min(w - 32, 380) - 32]) {
+        const r = handLayout(n, available);
+        const cardW = Math.round(CARD_SIZES.hand.width * r.scale);
+        const rowWidth = r.perRow * cardW + (r.perRow - 1) * HAND_GAP;
+        assert.ok(rowWidth <= available, `${n} cards, ${available}px: row ${rowWidth}`);
+      }
+    }
+  }
+});
