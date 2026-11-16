@@ -27,14 +27,16 @@ export default function BidTensionMeter({
     }).start();
   }, [fill, ratio]);
 
-  const verdict = tight ? `TIGHT BY ${diff}` : `LOOSE BY ${diff}`;
+  // Plain words: how many more (or fewer) wins were predicted than there
+  // are rounds to win in this game.
+  const verdict = diff === 0 ? 'EXACT' : tight ? `${diff} TOO MANY` : `${diff} TO SPARE`;
   const color = tight ? COLORS.danger : COLORS.info;
   const chipTextColor = tight ? '#FFFFFF' : '#06110b';
 
   return (
     <View style={styles.wrap}>
       <View style={styles.row}>
-        <Text style={styles.label}>TABLE TENSION</Text>
+        <Text style={styles.label}>PREDICTIONS</Text>
         <View style={[styles.chip, { backgroundColor: color }]}>
           <Text style={[styles.chipText, { color: chipTextColor }]}>{verdict}</Text>
         </View>
@@ -57,10 +59,11 @@ export default function BidTensionMeter({
       </View>
       <View style={styles.row}>
         <Text style={styles.footText}>
-          <Text style={styles.footBold}>{total} of {available}</Text> wins claimed
+          <Text style={styles.footBold}>{total}</Text> predicted for{' '}
+          <Text style={styles.footBold}>{available}</Text> {available === 1 ? 'round' : 'rounds'}
         </Text>
         <Text style={styles.footText}>
-          ROUNDS <Text style={styles.footBold}>{roundsPlayed}/{roundsTotal}</Text>
+          PLAYED <Text style={styles.footBold}>{roundsPlayed}/{roundsTotal}</Text>
         </Text>
       </View>
     </View>

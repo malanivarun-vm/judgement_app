@@ -1943,10 +1943,14 @@ export default function GameScreen() {
                 </Animated.Text>
                 <Text style={styles.bidLockTitle}>All predictions locked!</Text>
                 <Text style={styles.bidLockTotal}>
-                  Total predictions: {totalBids} / {gameState.cards_this_round} wins
+                  {totalBids} predicted for {gameState.cards_this_round} {gameState.cards_this_round === 1 ? 'round' : 'rounds'}
                 </Text>
                 <Text style={[styles.bidLockVerdict, { color: isTightGame ? COLORS.danger : COLORS.info }]}>
-                  {isTightGame ? 'Tight table' : 'Loose table'}
+                  {totalBids === gameState.cards_this_round
+                    ? 'Exact'
+                    : isTightGame
+                      ? `${totalBids - gameState.cards_this_round} too many`
+                      : `${gameState.cards_this_round - totalBids} to spare`}
                 </Text>
                 <Text style={styles.bidLockExplain}>
                   {isTightGame
