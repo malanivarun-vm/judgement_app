@@ -48,6 +48,7 @@ import TrumpCinematic from '../components/TrumpCinematic';
 import TravelingTurnMarker from '../components/TravelingTurnMarker';
 import LobbyTable from '../components/LobbyTable';
 import LobbySheet from '../components/LobbySheet';
+import TableMenuSheet from '../components/TableMenuSheet';
 import ModePicker from '../components/ModePicker';
 import {
   BACKEND_CONFIG_ERROR,
@@ -183,6 +184,7 @@ export default function GameScreen() {
   const pendingActionRef = useRef<string | null>(null);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [leaveMenuOpen, setLeaveMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   // === Table Talk (chat + live event feed) ===
   const [feed, setFeed] = useState<FeedItem[]>([]);
@@ -992,15 +994,26 @@ export default function GameScreen() {
             <Text style={styles.roomPillCode}>{gameState.room_id}</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity
-            testID="share-code-btn"
-            style={styles.lobbyHeaderBtn}
-            onPress={() => void shareRoomCode(gameState.room_id)}
-            accessibilityRole="button"
-            accessibilityLabel="Share room code"
-          >
-            <Ionicons name="share-social-outline" size={18} color={COLORS.gold} />
-          </TouchableOpacity>
+          <View style={styles.lobbyHeaderRight}>
+            <TouchableOpacity
+              testID="share-code-btn"
+              style={styles.lobbyHeaderBtn}
+              onPress={() => void shareRoomCode(gameState.room_id)}
+              accessibilityRole="button"
+              accessibilityLabel="Share room code"
+            >
+              <Ionicons name="share-social-outline" size={18} color={COLORS.gold} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="lobby-menu-btn"
+              style={styles.lobbyHeaderBtn}
+              onPress={() => setMenuOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Table menu"
+            >
+              <Text style={[styles.helpBtnText, styles.menuDots]}>⋯</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         <Text style={styles.seatedCount}>
@@ -1229,6 +1242,12 @@ export default function GameScreen() {
           onClose={() => setLobbyChatOpen(false)}
         />
 
+        <TableMenuSheet
+          visible={menuOpen}
+          onClose={() => setMenuOpen(false)}
+          onHowToPlay={() => router.push({ pathname: '/how-to-play', params: { lockDone: 'false' } } as any)}
+          onLeave={handleLeave}
+        />
         {leaveModal}
       </SafeAreaView>
     );
@@ -1423,11 +1442,13 @@ export default function GameScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              onPress={() => router.push({ pathname: '/how-to-play', params: { lockDone: 'false' } } as any)}
+              testID="table-menu-btn"
+              accessibilityLabel="Table menu"
+              onPress={() => setMenuOpen(true)}
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
               style={styles.helpBtn}
             >
-              <Text style={styles.helpBtnText}>?</Text>
+              <Text style={[styles.helpBtnText, styles.menuDots]}>⋯</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -1908,6 +1929,12 @@ export default function GameScreen() {
           visible={chatOpen}
           onClose={() => setChatOpen(false)}
           onSend={sendChat}
+        />
+        <TableMenuSheet
+          visible={menuOpen}
+          onClose={() => setMenuOpen(false)}
+          onHowToPlay={() => router.push({ pathname: '/how-to-play', params: { lockDone: 'false' } } as any)}
+          onLeave={handleLeave}
         />
         {leaveModal}
       </View>
@@ -2487,6 +2514,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  menuDots: { fontSize: 16, letterSpacing: 1, fontWeight: '800' },
   helpBtnText: {
     color: COLORS.textSecondary,
     fontSize: 14,
@@ -2777,6 +2805,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 10,
   },
+  lobbyHeaderRight: { flexDirection: 'row', alignItems: 'center' },
   lobbyHeaderBtn: {
     width: 44,
     height: 44,

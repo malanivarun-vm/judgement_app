@@ -58,7 +58,7 @@ export default function BiddingModal({
   const preview = handLayout(yourHand.length, previewWidth);
   const previewMaxHeight = Math.min(
     preview.rows * Math.round(CARD_SIZES.hand.height * preview.scale) + (preview.rows - 1) * HAND_GAP + 12,
-    200,
+    210,
   );
 
   useEffect(() => {

@@ -69,3 +69,10 @@ test('rendered card widths (rounded to whole pixels) still fit the row', () => {
     }
   }
 });
+
+test('three-row hands cap the card scale so the hand does not crowd the table', () => {
+  const r = handLayout(13, 360 - HAND_CHROME);
+  assert.equal(r.rows, 3);
+  assert.ok(r.scale <= 0.8, `scale ${r.scale}`);
+  assert.ok(r.scale >= MIN_HAND_SCALE);
+});
