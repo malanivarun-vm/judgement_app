@@ -30,6 +30,7 @@ import { bidStatus, BID_STATUS_COLORS, scoreColor } from '../utils/bidStatus';
 import PlayingCard from '../components/PlayingCard';
 import BiddingModal from '../components/BiddingModal';
 import HandDisplay from '../components/HandDisplay';
+import { rankPlayers, winnerLine } from '../utils/standings';
 import ScoreBoard from '../components/ScoreBoard';
 import OpponentSeat from '../components/OpponentSeat';
 import ReactionOverlay, { IncomingReaction } from '../components/ReactionOverlay';
@@ -1247,24 +1248,24 @@ export default function GameScreen() {
 
   // === GAME OVER ===
   if (phase === 'game_over') {
-    const sorted = [...players].sort((a, b) => b.total_score - a.total_score);
+    const ranked = rankPlayers(players);
     return (
       <SafeAreaView style={styles.container}>
         <ScrollView contentContainerStyle={styles.gameOverWrap}>
           <Text style={styles.gameOverTitle}>Game Over!</Text>
-          {sorted[0] && (
-            <Text style={styles.championLabel}>👑 {sorted[0].name} runs the table</Text>
+          {ranked[0] && (
+            <Text style={styles.championLabel}>👑 {winnerLine(players)}</Text>
           )}
 
           <View style={styles.podium}>
-            {sorted.map((p, i) => (
+            {ranked.map(({ player: p, rank, tied }) => (
               <View key={p.id} style={styles.standingItem}>
-                <Text style={styles.standingRank}>#{i + 1}</Text>
-                <View style={[styles.avatar, i === 0 && styles.avatarWinner]}>
+                <Text style={styles.standingRank}>{tied ? `=${rank}` : `#${rank}`}</Text>
+                <View style={[styles.avatar, rank === 1 && styles.avatarWinner]}>
                   <Text style={styles.avatarText}>{p.name[0]?.toUpperCase()}</Text>
                 </View>
                 <Text style={styles.standingName}>{p.name}</Text>
-                <Text style={[styles.standingScore, i === 0 && { color: COLORS.gold }]}>
+                <Text style={[styles.standingScore, rank === 1 && { color: COLORS.gold }]}>
                   {p.total_score} pts
                 </Text>
               </View>
