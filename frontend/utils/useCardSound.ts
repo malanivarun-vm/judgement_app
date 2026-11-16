@@ -8,7 +8,8 @@ import { useAudioPlayer } from 'expo-audio';
 
 const source = require('../assets/sounds/card-flick.wav');
 
-export type SoundPack = 'luxury' | 'indian' | 'minimal' | 'chaotic';
+import { SoundPack } from './soundPacks';
+export type { SoundPack };
 
 const PACKS: Record<SoundPack, { rate: number; volume: number }> = {
   luxury: { rate: 0.92, volume: 0.72 },
