@@ -33,6 +33,7 @@ import HandDisplay from '../components/HandDisplay';
 import { rankPlayers, winnerLine } from '../utils/standings';
 import { trumpLabel } from '../utils/suits';
 import { ScreenPoint } from '../utils/playedCards';
+import { collectTarget } from '../utils/collectTarget';
 import ScoreBoard from '../components/ScoreBoard';
 import OpponentSeat from '../components/OpponentSeat';
 import ReactionOverlay, { IncomingReaction } from '../components/ReactionOverlay';
@@ -489,7 +490,7 @@ export default function GameScreen() {
                   Animated.delay(760),
                   Animated.timing(trickCollect, {
                     toValue: 1,
-                    duration: 560,
+                    duration: 320,
                     easing: Easing.inOut(Easing.cubic),
                     useNativeDriver: true,
                   }),
@@ -1401,14 +1402,6 @@ export default function GameScreen() {
   const displayTrickCards = trickResult
     ? trickResult.cards
     : gameState.current_trick;
-  const winnerRelative = trickResult
-    ? (trickResult.winner_index - your_index + players.length) % players.length
-    : 0;
-  const collectToX = winnerRelative === 0
-    ? 0
-    : winnerRelative <= players.length / 2 ? -145 : 145;
-  const collectToY = winnerRelative === 0 ? 170 : -115;
-
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.gameWrap}>
@@ -1539,6 +1532,17 @@ export default function GameScreen() {
             {stageSize.w > 0 && (() => {
               const { width: seatW, height: seatH, avatar: seatAvatar } = seatSize(opponents.length, stageSize.w);
               const positions = seatPositions(opponents.length, stageSize.w, stageSize.h, seatW, seatH);
+              const winnerRelative = trickResult
+                ? (trickResult.winner_index - your_index + players.length) % players.length
+                : 0;
+              const winnerOpponent = trickResult
+                ? opponents.findIndex((p) => p.id === players[trickResult.winner_index]?.id)
+                : -1;
+              const collect = collectTarget({
+                winnerRelative,
+                opponentSeat: winnerOpponent >= 0 ? positions[winnerOpponent] : null,
+                seatW, seatH, stageW: stageSize.w, stageH: stageSize.h,
+              });
               return (
                 <>
                   <View
@@ -1567,7 +1571,11 @@ export default function GameScreen() {
                         style={[
                           styles.trickResultCard,
                           {
-                            opacity: trickPop.interpolate({ inputRange: [0, 1], outputRange: [0.1, 1] }),
+                            // The trick pile now sits above this label, so it fades in
+                            // as the cards leave instead of showing through them.
+                            opacity: reduceMotion
+                              ? 1
+                              : trickCollect.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 0, 1] }),
                             transform: [
                               { scale: trickPop.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) },
                             ],
@@ -1578,7 +1586,33 @@ export default function GameScreen() {
                       </Animated.View>
                     )}
 
-                    {displayTrickCards && displayTrickCards.length > 0 ? (
+                    {(!displayTrickCards || displayTrickCards.length === 0) && (
+                      <Text style={styles.tableCenterLabel}>
+                        {phase === 'bidding'
+                          ? isMyTurn
+                            ? 'Your turn — predict'
+                            : `Waiting for ${currentPlayerName} to predict`
+                          : isMyTurn
+                            ? 'Your turn — play a card'
+                            : `Waiting for ${currentPlayerName} to ${gameState.current_trick.length === 0 ? 'lead' : 'play'}`}
+                      </Text>
+                    )}
+
+                    {displayTrickCards && displayTrickCards.length > 0 && !trickResult && (
+                      <Animated.Text
+                        style={[
+                          styles.tableTurnHint,
+                          isMyTurn && styles.tableTurnHintActive,
+                          { opacity: turnPulse.interpolate({ inputRange: [0.2, 1], outputRange: [0.7, 1] }) },
+                        ]}
+                      >
+                        {isMyTurn ? 'Your turn' : `Waiting for ${currentPlayerName}`}
+                      </Animated.Text>
+                    )}
+                  </View>
+
+                  {displayTrickCards && displayTrickCards.length > 0 && (
+                    <View pointerEvents="none" style={styles.trickFlightLayer}>
                       <Animated.View
                         style={[
                           styles.trickCards,
@@ -1591,13 +1625,13 @@ export default function GameScreen() {
                               {
                                 translateX: trickCollect.interpolate({
                                   inputRange: [0, 1],
-                                  outputRange: [0, collectToX],
+                                  outputRange: [0, collect.dx],
                                 }),
                               },
                               {
                                 translateY: trickCollect.interpolate({
                                   inputRange: [0, 1],
-                                  outputRange: [0, collectToY],
+                                  outputRange: [0, collect.dy],
                                 }),
                               },
                               {
@@ -1631,30 +1665,8 @@ export default function GameScreen() {
                           );
                         })}
                       </Animated.View>
-                    ) : (
-                      <Text style={styles.tableCenterLabel}>
-                        {phase === 'bidding'
-                          ? isMyTurn
-                            ? 'Your turn — predict'
-                            : `Waiting for ${currentPlayerName} to predict`
-                          : isMyTurn
-                            ? 'Your turn — play a card'
-                            : `Waiting for ${currentPlayerName} to ${gameState.current_trick.length === 0 ? 'lead' : 'play'}`}
-                      </Text>
-                    )}
-
-                    {displayTrickCards && displayTrickCards.length > 0 && !trickResult && (
-                      <Animated.Text
-                        style={[
-                          styles.tableTurnHint,
-                          isMyTurn && styles.tableTurnHintActive,
-                          { opacity: turnPulse.interpolate({ inputRange: [0.2, 1], outputRange: [0.7, 1] }) },
-                        ]}
-                      >
-                        {isMyTurn ? 'Your turn' : `Waiting for ${currentPlayerName}`}
-                      </Animated.Text>
-                    )}
-                  </View>
+                    </View>
+                  )}
 
                   {opponents.map((opp, index) => {
                     const oppIdx = players.findIndex((p) => p.id === opp.id);
@@ -2487,6 +2499,13 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontSize: 13,
     fontWeight: '800',
+  },
+  trickFlightLayer: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 5,
+    overflow: 'visible',
   },
   trickTarget: { position: 'absolute', left: '50%', top: '50%', width: 1, height: 1 },
   ovalStage: {
