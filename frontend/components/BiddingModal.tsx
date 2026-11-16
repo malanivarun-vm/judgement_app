@@ -23,6 +23,7 @@ interface BiddingModalProps {
   restrictedBids: number[];
   /** Changes once per prediction turn (round + bidder index). Re-initialises the draft. */
   turnKey: string;
+  hapticsEnabled?: boolean;
   onPlaceBid: (bid: number) => void;
   cardStyle?: CardStyle;
   /** Seconds left on the server move timer; turns red ≤3s. */
@@ -37,6 +38,7 @@ export default function BiddingModal({
   cardStyle = 'minimal', secondsLeft = null,
   submitting = false,
   priorBids = [],
+  hapticsEnabled = true,
 }: BiddingModalProps) {
   const [reduceMotion, setReduceMotion] = useState(false);
   const [selectedBid, setSelectedBid]   = useState(0);
@@ -99,6 +101,7 @@ export default function BiddingModal({
   };
 
   const haptic = async (kind: 'selection' | 'medium') => {
+    if (!hapticsEnabled) return;
     try {
       if (kind === 'selection') {
         await Haptics.selectionAsync();

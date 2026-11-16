@@ -8,6 +8,7 @@ import {
   StyleSheet, AccessibilityInfo,
 } from 'react-native';
 import { COLORS, SUIT_SYMBOLS, SUIT_COLORS, CARD_SIZES, CardSizeKey, CardStyle } from '../utils/theme';
+import { useSettings } from '../utils/settings';
 
 export interface CardData { suit: string; rank: string; }
 
@@ -45,7 +46,9 @@ const FONT_SIZES: Record<CardSizeKey, { rank: number; suit: number; center: numb
 
 const FACE_CARDS = new Set(['J', 'Q', 'K']);
 
-export default function PlayingCard({ card, size = 'hand', scale = 1, cardStyle = 'minimal', highlighted, dimmed, onPress, disabled }: Props) {
+export default function PlayingCard({ card, size = 'hand', scale = 1, cardStyle, highlighted, dimmed, onPress, disabled }: Props) {
+  const { settings } = useSettings();
+  const effectiveStyle = cardStyle ?? settings.deckStyle;
   const [reduceMotion, setReduceMotion] = useState(false);
   const scaleAnim = useRef(new Animated.Value(1)).current;
   const liftAnim  = useRef(new Animated.Value(0)).current;
@@ -94,9 +97,9 @@ export default function PlayingCard({ card, size = 'hand', scale = 1, cardStyle 
     ]).start();
   };
 
-  const borderColor = highlighted ? COLORS.gold : cardStyle === 'foil' ? 'rgba(212,175,55,0.55)' : 'rgba(210,210,200,0.85)';
-  const borderWidth = (highlighted || cardStyle === 'foil') ? 1.5 : 1;
-  const bgColor     = cardStyle === 'foil' ? '#FFFEF6' : '#FFFFFF';
+  const borderColor = highlighted ? COLORS.gold : effectiveStyle === 'foil' ? 'rgba(212,175,55,0.55)' : 'rgba(210,210,200,0.85)';
+  const borderWidth = (highlighted || effectiveStyle === 'foil') ? 1.5 : 1;
+  const bgColor     = effectiveStyle === 'foil' ? '#FFFEF6' : '#FFFFFF';
 
   return (
     <TouchableOpacity
@@ -133,7 +136,7 @@ export default function PlayingCard({ card, size = 'hand', scale = 1, cardStyle 
         <View style={[styles.shine, { width: dims.width, height: dims.height * 0.4 }]} />
 
         {/* Foil corner marks */}
-        {cardStyle === 'foil' && (
+        {effectiveStyle === 'foil' && (
           <>
             <View style={styles.foilTL} />
             <View style={styles.foilBR} />
@@ -141,7 +144,7 @@ export default function PlayingCard({ card, size = 'hand', scale = 1, cardStyle 
         )}
 
         {/* ── Pips layout ── */}
-        {cardStyle === 'pips' ? (
+        {effectiveStyle === 'pips' ? (
           <>
             {/* Top-left corner */}
             <View style={styles.cornerTL}>

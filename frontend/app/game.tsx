@@ -55,7 +55,9 @@ import {
   buildWebSocketUrl,
 } from '../utils/backend';
 import { seatPositions, seatSize } from '../utils/tableLayout';
-import { SoundPack, useTableSound } from '../utils/useCardSound';
+import { useTableSound } from '../utils/useCardSound';
+import { SOUND_PACKS } from '../utils/soundPacks';
+import { useSettings } from '../utils/settings';
 
 const STATUSBAR_HEIGHT = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 0;
 
@@ -128,13 +130,6 @@ const BOT_OPTIONS = [
   { key: 'probability_nerd', name: 'Probability Nerd', icon: '🧠', desc: 'Counts strength and plays efficiently' },
 ] as const;
 
-const SOUND_PACKS: { key: SoundPack; label: string; icon: string }[] = [
-  { key: 'luxury', label: 'Luxury', icon: '♛' },
-  { key: 'indian', label: 'Game Night', icon: '🪘' },
-  { key: 'minimal', label: 'Minimal', icon: '◌' },
-  { key: 'chaotic', label: 'Chaotic', icon: '⚡' },
-];
-
 export default function GameScreen() {
   const params = useLocalSearchParams<{
     room_id: string;
@@ -175,8 +170,11 @@ export default function GameScreen() {
   const [nowTick, setNowTick] = useState(0);
   const stateReceivedAt = useRef(Date.now());
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
-  const [soundPack, setSoundPack] = useState<SoundPack>('luxury');
-  const tableSound = useTableSound(soundPack);
+  const { settings, update: updateSettings } = useSettings();
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const soundPack = settings.soundPack;
+  const tableSound = useTableSound(settings.soundPack, !settings.soundOn);
   const playCardSound = tableSound.card;
   const playTrickSound = tableSound.trick;
   const playDealSound = tableSound.deal;
@@ -220,16 +218,6 @@ export default function GameScreen() {
   }, []);
 
   useEffect(() => {
-    AsyncStorage.getItem('judgement_sound_pack')
-      .then((saved) => {
-        if (saved && SOUND_PACKS.some((pack) => pack.key === saved)) {
-          setSoundPack(saved as SoundPack);
-        }
-      })
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
     reduceMotionRef.current = reduceMotion;
   }, [reduceMotion]);
 
@@ -262,6 +250,7 @@ export default function GameScreen() {
   }, [ambientPulse, reduceMotion]);
 
   const fireHaptic = useCallback(async (kind: 'selection' | 'light' | 'medium' | 'success' | 'error') => {
+    if (!settingsRef.current.hapticsOn) return;
     try {
       if (kind === 'selection') {
         await Haptics.selectionAsync();
@@ -1217,8 +1206,7 @@ export default function GameScreen() {
                 testID={`sound-pack-${opt.key}`}
                 style={[styles.sheetRow, selected && styles.sheetRowSelected]}
                 onPress={() => {
-                  setSoundPack(opt.key);
-                  void AsyncStorage.setItem('judgement_sound_pack', opt.key).catch(() => {});
+                  updateSettings({ soundPack: opt.key });
                   void fireHaptic('selection');
                   setLobbySheet('none');
                 }}
@@ -1584,7 +1572,7 @@ export default function GameScreen() {
                                 playerCount={players.length}
                               >
                                 <View style={isWinner ? styles.winnerHighlight : undefined}>
-                                  <PlayingCard card={tc.card} size="trick" highlighted={isWinner} />
+                                  <PlayingCard card={tc.card} size="trick" highlighted={isWinner} cardStyle={settings.deckStyle} />
                                 </View>
                               </TrickCardEntry>
                               <Text style={styles.trickCardName}>
@@ -1730,6 +1718,7 @@ export default function GameScreen() {
 
           <View style={styles.handDock}>
             <HandDisplay
+              cardStyle={settings.deckStyle}
               hand={gameState.your_hand}
               playableIndices={
                 phase === 'playing' && isMyTurn && pendingAction !== 'play_card'
@@ -1756,6 +1745,8 @@ export default function GameScreen() {
             currentRound={gameState.current_round}
             totalRounds={gameState.total_rounds}
             restrictedBids={gameState.restricted_bids || []}
+            cardStyle={settings.deckStyle}
+            hapticsEnabled={settings.hapticsOn}
             turnKey={`${gameState.current_round}-${gameState.current_player_index}`}
             priorBids={players
               .filter((player) => player.has_bid && player.bid !== null)
