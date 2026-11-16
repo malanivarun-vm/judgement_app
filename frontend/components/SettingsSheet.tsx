@@ -133,7 +133,8 @@ const styles = StyleSheet.create({
   chipIcon: { fontSize: 14, color: COLORS.text },
   chipText: { color: COLORS.textSecondary, fontSize: 13, fontWeight: '700' },
   chipTextSelected: { color: COLORS.goldLight },
-  deckRow: { gap: 14, paddingVertical: 6, paddingRight: 8 },
+  // Top padding leaves room for the selected card's lift and glow.
+  deckRow: { gap: 14, paddingTop: 16, paddingBottom: 6, paddingHorizontal: 8 },
   deckOption: { alignItems: 'center', gap: 6, minWidth: 64 },
   deckLabel: { color: COLORS.textSecondary, fontSize: 11, fontWeight: '700' },
   deckLabelSelected: { color: COLORS.goldLight },

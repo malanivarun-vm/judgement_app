@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import { CORE_COLORS } from './colorTokens';
+import type { DeckStyle as _DeckStyle } from './deckStyles';
 
 export { SUIT_SYMBOLS } from './suits';
 
@@ -22,10 +23,9 @@ export const SUIT_DISPLAY_COLORS: Record<string, string> = {
 export { CARD_SIZES } from './cardSizes';
 export type { CardSizeKey } from './cardSizes';
 
-/** minimal — rank + large center pip
- *  pips    — real pip positions per rank
- *  foil    — warm cream tint + gold border frame */
-export type CardStyle = 'minimal' | 'pips' | 'foil';
+export type { DeckStyle } from './deckStyles';
+/** @deprecated Use DeckStyle. Kept so existing callers compile. */
+export type CardStyle = _DeckStyle;
 
 // Load via expo-font or @expo-google-fonts in _layout.tsx
 export const FONTS = {
