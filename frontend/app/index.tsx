@@ -458,7 +458,7 @@ export default function HomeScreen() {
           </Animated.View>
 
           <View style={[styles.actionRow, isNarrow && styles.actionRowNarrow]}>
-            <View style={styles.actionCreate}>
+            <View style={[styles.actionCreate, isNarrow && styles.actionSectionNarrow]}>
               <Text style={styles.sectionLabel}>Create a room</Text>
               <TouchableOpacity
                 testID="create-room-btn"
@@ -477,7 +477,7 @@ export default function HomeScreen() {
 
             <View style={[styles.actionDivider, isNarrow && styles.actionDividerNarrow]} />
 
-            <View style={styles.actionJoin}>
+            <View style={[styles.actionJoin, isNarrow && styles.actionSectionNarrow]}>
               <Text style={styles.sectionLabel}>Have a code?</Text>
               <TextInput
                 testID="room-code-input"
@@ -662,6 +662,10 @@ const styles = StyleSheet.create({
     flex: 1,
     padding: 14,
     paddingBottom: 18,
+  },
+  actionSectionNarrow: {
+    flex: 0,
+    width: '100%',
   },
   actionDivider: {
     width: 1,
