@@ -16,3 +16,16 @@ Date: 2026-11-16. Branch `ux-overhaul`. Method: headless Chromium with mobile vi
 - At 320 wide the Trump and Game pills stack in two rows, which costs about 58px of table height.
 - Not checked: the prediction draft with a second player disconnecting, tied game-over screen, seat tap popover, real Android phone, keyboard-open Join button.
 - Console shows "Unexpected text node: . A text node cannot be a child of a <View>" on the table screen. Source not yet traced.
+
+## Stage 2
+
+Date: 2026-11-16. Same method (headless Chromium, 360x740).
+
+| Check | Result |
+|---|---|
+| Legacy `judgement_sound_pack = chaotic` migrates into `judgement_settings_v1` and the old key is removed | pass |
+| Sound off and deck style chosen on home persist after reload | pass |
+| Chosen deck style shows in the bidding preview, the hand and the trick pile | pass (pips) |
+| Table and lobby "⋯" menu opens with Sound, Haptics, How to play, Leave table | pass |
+| Sound off on home gives a silent table; sound on from the table menu gives audio | not checked (headless browser has no audio) |
+| Haptics off gives no vibration | not checked (needs a phone) |
