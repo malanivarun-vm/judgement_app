@@ -1419,7 +1419,7 @@ export default function GameScreen() {
         {!connected && (
           <View style={styles.reconnectBanner} accessibilityRole="alert">
             <ActivityIndicator size="small" color={COLORS.gold} />
-            <Text style={styles.reconnectBannerText}>Reconnecting — moves are paused</Text>
+            <Text style={styles.reconnectBannerText}>Reconnecting. The table keeps its pace.</Text>
           </View>
         )}
 
