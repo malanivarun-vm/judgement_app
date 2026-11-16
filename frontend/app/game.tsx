@@ -32,6 +32,7 @@ import BiddingModal from '../components/BiddingModal';
 import HandDisplay from '../components/HandDisplay';
 import { rankPlayers, winnerLine } from '../utils/standings';
 import { trumpLabel } from '../utils/suits';
+import { ScreenPoint } from '../utils/playedCards';
 import ScoreBoard from '../components/ScoreBoard';
 import OpponentSeat from '../components/OpponentSeat';
 import ReactionOverlay, { IncomingReaction } from '../components/ReactionOverlay';
@@ -171,6 +172,21 @@ export default function GameScreen() {
   const [nowTick, setNowTick] = useState(0);
   const stateReceivedAt = useRef(Date.now());
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
+  const trickTargetRef = useRef<View>(null);
+  const [playTarget, setPlayTarget] = useState<ScreenPoint | null>(null);
+  const [playResolutionKey, setPlayResolutionKey] = useState(0);
+  const measurePlayTarget = useCallback(() => {
+    requestAnimationFrame(() => {
+      trickTargetRef.current?.measureInWindow((x, y, width, height) => {
+        const next = { x: x + width / 2, y: y + height / 2 };
+        setPlayTarget((prev) => (
+          prev && Math.abs(prev.x - next.x) < 0.5 && Math.abs(prev.y - next.y) < 0.5
+            ? prev
+            : next
+        ));
+      });
+    });
+  }, []);
   const { settings, update: updateSettings } = useSettings();
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -400,6 +416,9 @@ export default function GameScreen() {
             resumeTokenRef.current = data.resume_token;
             void AsyncStorage.setItem(resumeStorageKey, data.resume_token).catch(() => {});
           }
+          if (pendingActionRef.current === 'play_card') {
+            setPlayResolutionKey((value) => value + 1);
+          }
           pendingActionRef.current = null;
           setPendingAction(null);
           stateReceivedAt.current = Date.now();
@@ -483,6 +502,9 @@ export default function GameScreen() {
             }
           }
         } else if (data.type === 'error') {
+          if (pendingActionRef.current === 'play_card') {
+            setPlayResolutionKey((value) => value + 1);
+          }
           pendingActionRef.current = null;
           setPendingAction(null);
           setError(data.message);
@@ -1499,6 +1521,12 @@ export default function GameScreen() {
             style={styles.ovalStage}
             onLayout={(e) => setStageSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
           >
+            <View
+              ref={trickTargetRef}
+              pointerEvents="none"
+              onLayout={measurePlayTarget}
+              style={styles.trickTarget}
+            />
             <DealDeck
               round={gameState.current_round}
               active={
@@ -1587,7 +1615,7 @@ export default function GameScreen() {
                           return (
                             <View key={i} style={styles.trickCardWrap}>
                               <TrickCardEntry
-                                animate={!trickResult && i === displayTrickCards.length - 1}
+                                animate={!trickResult && i === displayTrickCards.length - 1 && tc.player_index !== your_index}
                                 playerIndex={tc.player_index}
                                 yourIndex={your_index}
                                 playerCount={players.length}
@@ -1740,6 +1768,8 @@ export default function GameScreen() {
           <View style={styles.handDock}>
             <HandDisplay
               cardStyle={settings.deckStyle}
+              playTarget={playTarget}
+              playResolutionKey={playResolutionKey}
               hand={gameState.your_hand}
               playableIndices={
                 phase === 'playing' && isMyTurn && pendingAction !== 'play_card'
@@ -2458,6 +2488,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
   },
+  trickTarget: { position: 'absolute', left: '50%', top: '50%', width: 1, height: 1 },
   ovalStage: {
     flex: 1,
     position: 'relative',
