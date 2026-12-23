@@ -25,11 +25,15 @@ import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { buildShareMessage } from '../utils/share';
 import { COLORS, SUIT_SYMBOLS, SUIT_DISPLAY_COLORS, SERIF } from '../utils/theme';
-import { VARIATIONS } from '../utils/variations';
+import { VARIATIONS, modeDetail } from '../utils/variations';
 import { bidStatus, BID_STATUS_COLORS, scoreColor } from '../utils/bidStatus';
 import PlayingCard from '../components/PlayingCard';
 import BiddingModal from '../components/BiddingModal';
 import HandDisplay from '../components/HandDisplay';
+import { rankPlayers, winnerLine } from '../utils/standings';
+import { trumpLabel } from '../utils/suits';
+import { ScreenPoint } from '../utils/playedCards';
+import { collectTarget } from '../utils/collectTarget';
 import ScoreBoard from '../components/ScoreBoard';
 import OpponentSeat from '../components/OpponentSeat';
 import ReactionOverlay, { IncomingReaction } from '../components/ReactionOverlay';
@@ -44,13 +48,19 @@ import BidTensionMeter from '../components/BidTensionMeter';
 import DealDeck from '../components/DealDeck';
 import TrumpCinematic from '../components/TrumpCinematic';
 import TravelingTurnMarker from '../components/TravelingTurnMarker';
+import LobbyTable from '../components/LobbyTable';
+import LobbySheet from '../components/LobbySheet';
+import TableMenuSheet from '../components/TableMenuSheet';
+import ModePicker from '../components/ModePicker';
 import {
   BACKEND_CONFIG_ERROR,
   BACKEND_URL,
   buildWebSocketUrl,
 } from '../utils/backend';
 import { seatPositions, seatSize } from '../utils/tableLayout';
-import { SoundPack, useTableSound } from '../utils/useCardSound';
+import { useTableSound } from '../utils/useCardSound';
+import { SOUND_PACKS } from '../utils/soundPacks';
+import { useSettings } from '../utils/settings';
 
 const STATUSBAR_HEIGHT = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 0;
 
@@ -123,13 +133,6 @@ const BOT_OPTIONS = [
   { key: 'probability_nerd', name: 'Probability Nerd', icon: '🧠', desc: 'Counts strength and plays efficiently' },
 ] as const;
 
-const SOUND_PACKS: { key: SoundPack; label: string; icon: string }[] = [
-  { key: 'luxury', label: 'Luxury', icon: '♛' },
-  { key: 'indian', label: 'Game Night', icon: '🪘' },
-  { key: 'minimal', label: 'Minimal', icon: '◌' },
-  { key: 'chaotic', label: 'Chaotic', icon: '⚡' },
-];
-
 export default function GameScreen() {
   const params = useLocalSearchParams<{
     room_id: string;
@@ -170,8 +173,26 @@ export default function GameScreen() {
   const [nowTick, setNowTick] = useState(0);
   const stateReceivedAt = useRef(Date.now());
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
-  const [soundPack, setSoundPack] = useState<SoundPack>('luxury');
-  const tableSound = useTableSound(soundPack);
+  const trickTargetRef = useRef<View>(null);
+  const [playTarget, setPlayTarget] = useState<ScreenPoint | null>(null);
+  const [playResolutionKey, setPlayResolutionKey] = useState(0);
+  const measurePlayTarget = useCallback(() => {
+    requestAnimationFrame(() => {
+      trickTargetRef.current?.measureInWindow((x, y, width, height) => {
+        const next = { x: x + width / 2, y: y + height / 2 };
+        setPlayTarget((prev) => (
+          prev && Math.abs(prev.x - next.x) < 0.5 && Math.abs(prev.y - next.y) < 0.5
+            ? prev
+            : next
+        ));
+      });
+    });
+  }, []);
+  const { settings, update: updateSettings } = useSettings();
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const soundPack = settings.soundPack;
+  const tableSound = useTableSound(settings.soundPack, !settings.soundOn);
   const playCardSound = tableSound.card;
   const playTrickSound = tableSound.trick;
   const playDealSound = tableSound.deal;
@@ -180,6 +201,7 @@ export default function GameScreen() {
   const pendingActionRef = useRef<string | null>(null);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [leaveMenuOpen, setLeaveMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   // === Table Talk (chat + live event feed) ===
   const [feed, setFeed] = useState<FeedItem[]>([]);
@@ -215,16 +237,6 @@ export default function GameScreen() {
   }, []);
 
   useEffect(() => {
-    AsyncStorage.getItem('judgement_sound_pack')
-      .then((saved) => {
-        if (saved && SOUND_PACKS.some((pack) => pack.key === saved)) {
-          setSoundPack(saved as SoundPack);
-        }
-      })
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
     reduceMotionRef.current = reduceMotion;
   }, [reduceMotion]);
 
@@ -257,6 +269,7 @@ export default function GameScreen() {
   }, [ambientPulse, reduceMotion]);
 
   const fireHaptic = useCallback(async (kind: 'selection' | 'light' | 'medium' | 'success' | 'error') => {
+    if (!settingsRef.current.hapticsOn) return;
     try {
       if (kind === 'selection') {
         await Haptics.selectionAsync();
@@ -275,6 +288,9 @@ export default function GameScreen() {
   }, []);
 
   const [codeCopied, setCodeCopied] = useState(false);
+  const [lobbySheet, setLobbySheet] = useState<'none' | 'seat' | 'pace' | 'sound'>('none');
+  const [modePickerOpen, setModePickerOpen] = useState(false);
+  const [lobbyChatOpen, setLobbyChatOpen] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -401,6 +417,9 @@ export default function GameScreen() {
             resumeTokenRef.current = data.resume_token;
             void AsyncStorage.setItem(resumeStorageKey, data.resume_token).catch(() => {});
           }
+          if (pendingActionRef.current === 'play_card') {
+            setPlayResolutionKey((value) => value + 1);
+          }
           pendingActionRef.current = null;
           setPendingAction(null);
           stateReceivedAt.current = Date.now();
@@ -471,7 +490,7 @@ export default function GameScreen() {
                   Animated.delay(760),
                   Animated.timing(trickCollect, {
                     toValue: 1,
-                    duration: 560,
+                    duration: 320,
                     easing: Easing.inOut(Easing.cubic),
                     useNativeDriver: true,
                   }),
@@ -484,6 +503,9 @@ export default function GameScreen() {
             }
           }
         } else if (data.type === 'error') {
+          if (pendingActionRef.current === 'play_card') {
+            setPlayResolutionKey((value) => value + 1);
+          }
           pendingActionRef.current = null;
           setPendingAction(null);
           setError(data.message);
@@ -632,7 +654,8 @@ export default function GameScreen() {
     setLeaveMenuOpen(true);
   };
 
-  const sendAction = async (action: any, haptic: 'selection' | 'light' | 'medium' | 'success' = 'selection') => {
+  /** Resolves false when the action was not sent (socket down, or another action is pending). */
+  const sendAction = async (action: any, haptic: 'selection' | 'light' | 'medium' | 'success' = 'selection'): Promise<boolean> => {
     const guardedActions = new Set([
       'start_game', 'place_bid', 'play_card', 'call_trump',
       'next_round', 'new_game', 'force_action', 'add_bot', 'remove_bot',
@@ -640,15 +663,16 @@ export default function GameScreen() {
     ]);
     if (ws.current?.readyState !== WebSocket.OPEN) {
       setError('Reconnecting — your move was not sent');
-      return;
+      return false;
     }
     if (guardedActions.has(action.action)) {
-      if (pendingActionRef.current) return;
+      if (pendingActionRef.current) return false;
       pendingActionRef.current = action.action;
       setPendingAction(action.action);
     }
     await fireHaptic(haptic);
     send(action);
+    return true;
   };
 
   const returnToLobby = () => {
@@ -801,7 +825,7 @@ export default function GameScreen() {
           <Text style={styles.loadingText}>
             {error || (connected ? 'Loading game...' : 'Connecting...')}
           </Text>
-          {error && (
+          {!!error && (
             <TouchableOpacity style={styles.outlineButton} onPress={() => router.replace('/')}>
               <Text style={styles.outlineButtonText}>Back to Home</Text>
             </TouchableOpacity>
@@ -911,20 +935,15 @@ export default function GameScreen() {
             ))}
           </View>
 
-          <Text style={styles.variationLabel}>GAME MODE — LOCKED DURING PLAY</Text>
-          <View style={styles.disabledPicker}>
-            {VARIATIONS.map((variation) => (
-              <View
-                key={variation.key}
-                style={[
-                  styles.variationOption,
-                  variation.key === gameState.variation && styles.variationOptionSelected,
-                ]}
-              >
-                <Text style={styles.variationName}>{variation.name}</Text>
-                <Text style={styles.variationDesc}>{variation.desc}</Text>
-              </View>
-            ))}
+          <View style={styles.lockedModeCard}>
+            <Text style={styles.lockedModeSuit}>
+              {modeDetail(gameState.variation || 'v1').suit}
+            </Text>
+            <View style={styles.lockedModeMeta}>
+              <Text style={styles.variationLabel}>IN PLAY · LOCKED</Text>
+              <Text style={styles.lockedModeName}>{selectedVariation.name}</Text>
+              <Text style={styles.variationDesc}>{selectedVariation.desc}</Text>
+            </View>
           </View>
 
           <View style={styles.lobbyChatWrap}>
@@ -941,11 +960,14 @@ export default function GameScreen() {
     const variation = gameState.variation || 'v1';
     const variationConfig = gameState.variation_config || {};
     const selectedVariation = VARIATIONS.find((v) => v.key === variation) || VARIATIONS[0];
-    const needsConfig = variation === 'v1.1' || variation === 'v3';
+    const detail = modeDetail(variation);
     const maxCardsPerRound = Math.floor(52 / Math.max(3, players.length));
     const maxRounds = variation === 'v3' ? 17 : maxCardsPerRound;
     const cardsPerRound = variationConfig.cards_per_round ?? 5;
     const totalRounds = variationConfig.total_rounds ?? 5;
+    const pace = PACE_OPTIONS.find((opt) => opt.key === (gameState.pace || 'standard'))
+      || PACE_OPTIONS[1];
+    const pack = SOUND_PACKS.find((opt) => opt.key === soundPack) || SOUND_PACKS[0];
 
     const selectVariation = (key: string) => {
       const config = key === 'v1.1' || key === 'v3'
@@ -966,244 +988,121 @@ export default function GameScreen() {
       }, 'selection');
     };
 
+    const modeSummary = detail.needsConfig
+      ? `${cardsPerRound} cards · ${totalRounds} rounds`
+      : selectedVariation.desc;
+
     return (
       <SafeAreaView style={styles.container}>
-        <TouchableOpacity testID="leave-btn" style={styles.backBtn} onPress={handleLeave}>
-          <Text style={styles.backBtnText}>← Back</Text>
-        </TouchableOpacity>
-        <ScrollView contentContainerStyle={styles.lobbyWrap}>
-          <View style={styles.lobbyKickerRow}>
-            <View style={styles.lobbyKickerRule} />
-            <Text style={styles.lobbyKicker}>PRIVATE TABLE</Text>
-            <View style={styles.lobbyKickerRule} />
+        <View style={styles.lobbyHeader}>
+          <TouchableOpacity
+            testID="leave-btn"
+            style={styles.lobbyHeaderBtn}
+            onPress={handleLeave}
+            accessibilityRole="button"
+            accessibilityLabel="Leave table"
+          >
+            <Text style={styles.lobbyHeaderBtnText}>&#8249;</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            testID="copy-code-btn"
+            style={styles.roomPill}
+            onPress={() => void copyRoomCode(gameState.room_id)}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Copy room code"
+          >
+            <Text style={styles.roomPillLabel}>
+              {codeCopied ? 'COPIED' : 'ROOM'}
+            </Text>
+            <Text style={styles.roomPillCode}>{gameState.room_id}</Text>
+          </TouchableOpacity>
+
+          <View style={styles.lobbyHeaderRight}>
+            <TouchableOpacity
+              testID="share-code-btn"
+              style={styles.lobbyHeaderBtn}
+              onPress={() => void shareRoomCode(gameState.room_id)}
+              accessibilityRole="button"
+              accessibilityLabel="Share room code"
+            >
+              <Ionicons name="share-social-outline" size={18} color={COLORS.gold} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="lobby-menu-btn"
+              style={styles.lobbyHeaderBtn}
+              onPress={() => setMenuOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Table menu"
+            >
+              <Text style={[styles.helpBtnText, styles.menuDots]}>⋯</Text>
+            </TouchableOpacity>
           </View>
-          <Text style={styles.lobbyTitle}>Judgement</Text>
+        </View>
 
-          <View style={styles.roomCodeBox}>
-            <View style={styles.roomCodeInner}>
-              <Text style={styles.roomCodeLabel}>ROOM CODE</Text>
-              <Text style={styles.roomCode}>{gameState.room_id}</Text>
-              <Text style={styles.roomCodeHint}>Share this code with friends</Text>
-            </View>
-            <View style={styles.roomCodeActions}>
-              <TouchableOpacity
-                testID="copy-code-btn"
-                style={styles.roomCodeActionBtn}
-                onPress={() => void copyRoomCode(gameState.room_id)}
-                activeOpacity={0.7}
-                accessibilityLabel="Copy room code"
-              >
-                <Ionicons
-                  name={codeCopied ? 'checkmark' : 'copy-outline'}
-                  size={16}
-                  color={codeCopied ? COLORS.success : COLORS.gold}
-                />
-                <Text style={[styles.roomCodeActionText, codeCopied && styles.roomCodeActionTextDone]}>
-                  {codeCopied ? 'Copied!' : 'Copy'}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                testID="share-code-btn"
-                style={styles.roomCodeActionBtn}
-                onPress={() => void shareRoomCode(gameState.room_id)}
-                activeOpacity={0.7}
-                accessibilityLabel="Share room code"
-              >
-                <Ionicons name="share-social-outline" size={16} color={COLORS.gold} />
-                <Text style={styles.roomCodeActionText}>Share</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
+        <Text style={styles.seatedCount}>
+          {players.length} of 7 seated
+          {players.length < 3 ? ' · three to start' : ''}
+        </Text>
 
-          <Text style={styles.playerCountText}>
-            Players ({players.length}/7)
-          </Text>
+        <LobbyTable
+          players={players}
+          yourId={your_id}
+          isHost={isHost}
+          maxPlayers={7}
+          modeName={selectedVariation.name}
+          modeSuit={detail.suit}
+          modeSummary={modeSummary}
+          reduceMotion={reduceMotion}
+          onCrestPress={() => {
+            void fireHaptic('selection');
+            setModePickerOpen(true);
+          }}
+          onEmptyPress={() => {
+            if (!isHost) return;
+            void fireHaptic('selection');
+            setLobbySheet('seat');
+          }}
+          onRemoveBot={(botId) => void sendAction({ action: 'remove_bot', bot_id: botId }, 'light')}
+        />
 
-          <View style={styles.playerList}>
-            {players.map((p) => (
-              <View
-                key={p.id}
-                testID={`player-${p.id}`}
-                style={[styles.playerItem, !p.is_connected && styles.playerItemAway]}
-              >
-                <View style={[styles.avatar, p.id === your_id && styles.avatarYou]}>
-                  <Text style={styles.avatarText}>{p.is_bot ? '♟' : p.name[0]?.toUpperCase()}</Text>
-                </View>
-                <Text style={styles.playerName}>{p.name}</Text>
-                {!p.is_connected && (
-                  <View style={[styles.badge, styles.badgeAway]}>
-                    <Text style={styles.badgeText}>AWAY</Text>
-                  </View>
-                )}
-                {p.is_host && (
-                  <View style={styles.badge}>
-                    <Text style={styles.badgeText}>HOST</Text>
-                  </View>
-                )}
-                {p.id === your_id && (
-                  <View style={[styles.badge, styles.badgeYou]}>
-                    <Text style={styles.badgeText}>YOU</Text>
-                  </View>
-                )}
-                {isHost && p.is_bot && (
-                  <TouchableOpacity
-                    testID={`remove-bot-${p.id}`}
-                    style={styles.removeBotBtn}
-                    onPress={() => void sendAction({ action: 'remove_bot', bot_id: p.id }, 'light')}
-                  >
-                    <Text style={styles.removeBotText}>×</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            ))}
-          </View>
+        <View style={styles.lobbyTray}>
+          <View style={styles.trayChips}>
+            <TouchableOpacity
+              testID="pace-chip"
+              style={[styles.trayChip, !isHost && styles.trayChipLocked]}
+              onPress={() => isHost && setLobbySheet('pace')}
+              disabled={!isHost}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.trayChipLabel} numberOfLines={1}>PACE</Text>
+              <Text style={styles.trayChipValue} numberOfLines={1}>{pace.label}</Text>
+            </TouchableOpacity>
 
-          {isHost && players.length < 7 && (
-            <View style={styles.ghostDealerSection}>
-              <View style={styles.ghostDealerHeader}>
-                <Text style={styles.variationLabel}>GHOST DEALERS</Text>
-                <Text style={styles.ghostDealerHint}>Fill an empty seat</Text>
-              </View>
-              <View style={styles.botGrid}>
-                {BOT_OPTIONS.map((bot) => (
-                  <TouchableOpacity
-                    key={bot.key}
-                    testID={`add-bot-${bot.key}`}
-                    style={styles.botOption}
-                    disabled={pendingAction === 'add_bot'}
-                    onPress={() => void sendAction({
-                      action: 'add_bot',
-                      personality: bot.key,
-                    }, 'medium')}
-                  >
-                    <Text style={styles.botIcon}>{bot.icon}</Text>
-                    <Text style={styles.botName}>{bot.name}</Text>
-                    <Text style={styles.botDesc}>{bot.desc}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          )}
+            <TouchableOpacity
+              testID="sound-chip"
+              style={styles.trayChip}
+              onPress={() => setLobbySheet('sound')}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.trayChipLabel} numberOfLines={1}>SOUND</Text>
+              <Text style={styles.trayChipValue} numberOfLines={1}>
+                {pack.icon} {pack.label}
+              </Text>
+            </TouchableOpacity>
 
-          <View style={styles.variationSection}>
-            <Text style={styles.variationLabel}>GAME VARIATION</Text>
-            {isHost ? (
-              <View style={styles.variationGrid}>
-                {VARIATIONS.map((v) => {
-                  const selected = v.key === variation;
-                  return (
-                    <TouchableOpacity
-                      key={v.key}
-                      testID={`variation-${v.key}`}
-                      style={[styles.variationOption, selected && styles.variationOptionSelected]}
-                      onPress={() => selectVariation(v.key)}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={[styles.variationName, selected && styles.variationNameSelected]}>
-                        {v.name}
-                      </Text>
-                      <Text style={styles.variationDesc}>{v.desc}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            ) : (
-              <View style={styles.variationReadonly}>
-                <Text style={styles.variationName}>{selectedVariation.name}</Text>
-                <Text style={styles.variationDesc}>{selectedVariation.desc}</Text>
-                <TouchableOpacity
-                  onPress={() => router.push(`/game-modes/${variation}` as any)}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  style={styles.modeInfoBtn}
-                >
-                  <Text style={styles.modeInfoText}>What&apos;s this? →</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-
-            {needsConfig && (
-              isHost ? (
-                <View style={styles.configRows}>
-                  <ConfigStepper
-                    label="Cards per round"
-                    value={cardsPerRound}
-                    max={maxCardsPerRound}
-                    onChange={(delta) => updateConfig('cards_per_round', delta)}
-                  />
-                  <ConfigStepper
-                    label="Number of rounds"
-                    value={totalRounds}
-                    max={maxRounds}
-                    onChange={(delta) => updateConfig('total_rounds', delta)}
-                  />
-                </View>
-              ) : (
-                <Text style={styles.configReadonlyText}>
-                  {cardsPerRound} cards per round • {totalRounds} rounds
-                </Text>
-              )
-            )}
-          </View>
-
-          <View style={styles.variationSection}>
-            <Text style={styles.variationLabel}>TABLE PACE</Text>
-            <View style={styles.paceRow}>
-              {PACE_OPTIONS.map((opt) => {
-                const selected = (gameState.pace || 'standard') === opt.key;
-                if (!isHost) {
-                  return selected ? (
-                    <View key={opt.key} style={[styles.paceChip, styles.paceChipSelected]}>
-                      <Text style={styles.paceChipLabelSelected}>{opt.label}</Text>
-                      <Text style={styles.paceChipDesc}>{opt.desc}</Text>
-                    </View>
-                  ) : null;
-                }
-                return (
-                  <TouchableOpacity
-                    key={opt.key}
-                    testID={`pace-${opt.key}`}
-                    style={[styles.paceChip, selected && styles.paceChipSelected]}
-                    onPress={() => void sendAction({ action: 'set_pace', pace: opt.key }, 'selection')}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={selected ? styles.paceChipLabelSelected : styles.paceChipLabel}>
-                      {opt.label}
-                    </Text>
-                    <Text style={styles.paceChipDesc}>{opt.desc}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-
-          <View style={styles.variationSection}>
-            <Text style={styles.variationLabel}>YOUR SOUND PACK</Text>
-            <View style={styles.soundPackRow}>
-              {SOUND_PACKS.map((pack) => {
-                const selected = soundPack === pack.key;
-                return (
-                  <TouchableOpacity
-                    key={pack.key}
-                    testID={`sound-pack-${pack.key}`}
-                    style={[styles.soundPackChip, selected && styles.soundPackChipSelected]}
-                    onPress={() => {
-                      setSoundPack(pack.key);
-                      void AsyncStorage.setItem('judgement_sound_pack', pack.key).catch(() => {});
-                      void fireHaptic('selection');
-                    }}
-                  >
-                    <Text style={styles.soundPackIcon}>{pack.icon}</Text>
-                    <Text style={selected ? styles.soundPackLabelSelected : styles.soundPackLabel}>
-                      {pack.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-
-          <View style={styles.lobbyChatWrap}>
-            <ChatDrawer inline items={feed} onSend={sendChat} />
+            <TouchableOpacity
+              testID="chat-open-btn"
+              style={styles.trayChip}
+              onPress={() => setLobbyChatOpen(true)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.trayChipLabel} numberOfLines={1}>TABLE TALK</Text>
+              <Text style={styles.trayChipValue} numberOfLines={1}>
+                {feed.length > 0 ? `${feed.length} messages` : 'Say hello'}
+              </Text>
+            </TouchableOpacity>
           </View>
 
           {isHost && players.length >= 3 && (
@@ -1211,9 +1110,9 @@ export default function GameScreen() {
               testID="start-game-btn"
               style={styles.goldButton}
               onPress={() => void sendAction({ action: 'start_game' }, 'medium')}
-              activeOpacity={0.8}
+              activeOpacity={0.85}
             >
-              <Text style={styles.goldButtonText}>Start Game</Text>
+              <Text style={styles.goldButtonText}>Deal the first hand</Text>
             </TouchableOpacity>
           )}
           {isHost && players.length < 3 && (
@@ -1230,46 +1129,176 @@ export default function GameScreen() {
           >
             <Text style={styles.howToPlayLobbyText}>
               New here?{'  '}
-              <Text style={styles.howToPlayLobbyAction}>How to Play →</Text>
+              <Text style={styles.howToPlayLobbyAction}>How to Play &#8594;</Text>
             </Text>
           </TouchableOpacity>
 
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
-        </ScrollView>
+        </View>
+
         <View style={styles.lobbyReactionWrap}>
           <ReactionTray onSend={(id) => void sendAction({ action: 'reaction', reaction_id: id }, 'light')} />
         </View>
+
         <ReactionOverlay
           reactions={reactions}
           playerCount={players.length}
           reduceMotion={reduceMotion}
           onDone={removeReaction}
         />
+
+        <ModePicker
+          visible={modePickerOpen}
+          variation={variation}
+          cardsPerRound={cardsPerRound}
+          totalRounds={totalRounds}
+          maxCardsPerRound={maxCardsPerRound}
+          maxRounds={maxRounds}
+          isHost={isHost}
+          reduceMotion={reduceMotion}
+          onSelect={selectVariation}
+          onConfigChange={updateConfig}
+          onClose={() => setModePickerOpen(false)}
+        />
+
+        <LobbySheet
+          visible={lobbySheet === 'seat'}
+          title="Fill the seat"
+          subtitle="Share the room code, or sit a ghost dealer down."
+          onClose={() => setLobbySheet('none')}
+        >
+          <TouchableOpacity
+            style={styles.sheetPrimary}
+            onPress={() => {
+              setLobbySheet('none');
+              void shareRoomCode(gameState.room_id);
+            }}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.sheetPrimaryText}>Share the room code</Text>
+          </TouchableOpacity>
+
+          <Text style={styles.sheetDivider}>OR SIT A BOT DOWN</Text>
+
+          {BOT_OPTIONS.map((bot) => (
+            <TouchableOpacity
+              key={bot.key}
+              testID={`add-bot-${bot.key}`}
+              style={styles.sheetRow}
+              disabled={pendingAction === 'add_bot' || players.length >= 7}
+              onPress={() => {
+                setLobbySheet('none');
+                void sendAction({ action: 'add_bot', personality: bot.key }, 'medium');
+              }}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.sheetRowIcon}>{bot.icon}</Text>
+              <View style={styles.sheetRowMeta}>
+                <Text style={styles.sheetRowTitle}>{bot.name}</Text>
+                <Text style={styles.sheetRowDesc}>{bot.desc}</Text>
+              </View>
+            </TouchableOpacity>
+          ))}
+        </LobbySheet>
+
+        <LobbySheet
+          visible={lobbySheet === 'pace'}
+          title="Table pace"
+          subtitle="How long each player gets to move."
+          onClose={() => setLobbySheet('none')}
+        >
+          {PACE_OPTIONS.map((opt) => {
+            const selected = (gameState.pace || 'standard') === opt.key;
+            return (
+              <TouchableOpacity
+                key={opt.key}
+                testID={`pace-${opt.key}`}
+                style={[styles.sheetRow, selected && styles.sheetRowSelected]}
+                onPress={() => {
+                  setLobbySheet('none');
+                  void sendAction({ action: 'set_pace', pace: opt.key }, 'selection');
+                }}
+                activeOpacity={0.8}
+              >
+                <View style={styles.sheetRowMeta}>
+                  <Text style={styles.sheetRowTitle}>{opt.label}</Text>
+                  <Text style={styles.sheetRowDesc}>{opt.desc}</Text>
+                </View>
+                {selected && <Text style={styles.sheetTick}>&#10003;</Text>}
+              </TouchableOpacity>
+            );
+          })}
+        </LobbySheet>
+
+        <LobbySheet
+          visible={lobbySheet === 'sound'}
+          title="Your sound pack"
+          subtitle="Only you hear this one."
+          onClose={() => setLobbySheet('none')}
+        >
+          {SOUND_PACKS.map((opt) => {
+            const selected = soundPack === opt.key;
+            return (
+              <TouchableOpacity
+                key={opt.key}
+                testID={`sound-pack-${opt.key}`}
+                style={[styles.sheetRow, selected && styles.sheetRowSelected]}
+                onPress={() => {
+                  updateSettings({ soundPack: opt.key });
+                  void fireHaptic('selection');
+                  setLobbySheet('none');
+                }}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.sheetRowIcon}>{opt.icon}</Text>
+                <View style={styles.sheetRowMeta}>
+                  <Text style={styles.sheetRowTitle}>{opt.label}</Text>
+                </View>
+                {selected && <Text style={styles.sheetTick}>&#10003;</Text>}
+              </TouchableOpacity>
+            );
+          })}
+        </LobbySheet>
+
+        <ChatDrawer
+          items={feed}
+          onSend={sendChat}
+          visible={lobbyChatOpen}
+          onClose={() => setLobbyChatOpen(false)}
+        />
+
+        <TableMenuSheet
+          visible={menuOpen}
+          onClose={() => setMenuOpen(false)}
+          onHowToPlay={() => router.push({ pathname: '/how-to-play', params: { lockDone: 'false' } } as any)}
+          onLeave={handleLeave}
+        />
         {leaveModal}
       </SafeAreaView>
     );
   }
 
+
   // === GAME OVER ===
   if (phase === 'game_over') {
-    const sorted = [...players].sort((a, b) => b.total_score - a.total_score);
+    const ranked = rankPlayers(players);
     return (
       <SafeAreaView style={styles.container}>
         <ScrollView contentContainerStyle={styles.gameOverWrap}>
           <Text style={styles.gameOverTitle}>Game Over!</Text>
-          {sorted[0] && (
-            <Text style={styles.championLabel}>👑 {sorted[0].name} runs the table</Text>
+          {ranked[0] && (
+            <Text style={styles.championLabel}>👑 {winnerLine(players)}</Text>
           )}
 
           <View style={styles.podium}>
-            {sorted.map((p, i) => (
+            {ranked.map(({ player: p, rank, tied }) => (
               <View key={p.id} style={styles.standingItem}>
-                <Text style={styles.standingRank}>#{i + 1}</Text>
-                <View style={[styles.avatar, i === 0 && styles.avatarWinner]}>
+                <Text style={styles.standingRank}>{tied ? `=${rank}` : `#${rank}`}</Text>
+                <View style={[styles.avatar, rank === 1 && styles.avatarWinner]}>
                   <Text style={styles.avatarText}>{p.name[0]?.toUpperCase()}</Text>
                 </View>
                 <Text style={styles.standingName}>{p.name}</Text>
-                <Text style={[styles.standingScore, i === 0 && { color: COLORS.gold }]}>
+                <Text style={[styles.standingScore, rank === 1 && { color: COLORS.gold }]}>
                   {p.total_score} pts
                 </Text>
               </View>
@@ -1364,7 +1393,6 @@ export default function GameScreen() {
   const trumpColor = gameState.trump_suit
     ? SUIT_DISPLAY_COLORS[gameState.trump_suit] || '#FFF'
     : COLORS.textSecondary;
-  const trumpSymbol = gameState.trump_suit ? SUIT_SYMBOLS[gameState.trump_suit] || '' : '—';
   const showBiddingModal = phase === 'bidding' && isMyTurn;
   const totalBids = players.filter((p) => p.has_bid).reduce((sum, p) => sum + (p.bid ?? 0), 0);
   const showTrumpSelection = phase === 'trump_selection' || phase === 'trump_selection_v3';
@@ -1376,14 +1404,6 @@ export default function GameScreen() {
   const displayTrickCards = trickResult
     ? trickResult.cards
     : gameState.current_trick;
-  const winnerRelative = trickResult
-    ? (trickResult.winner_index - your_index + players.length) % players.length
-    : 0;
-  const collectToX = winnerRelative === 0
-    ? 0
-    : winnerRelative <= players.length / 2 ? -145 : 145;
-  const collectToY = winnerRelative === 0 ? 170 : -115;
-
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.gameWrap}>
@@ -1423,7 +1443,7 @@ export default function GameScreen() {
         {!connected && (
           <View style={styles.reconnectBanner} accessibilityRole="alert">
             <ActivityIndicator size="small" color={COLORS.gold} />
-            <Text style={styles.reconnectBannerText}>Reconnecting — moves are paused</Text>
+            <Text style={styles.reconnectBannerText}>Reconnecting. The table keeps its pace.</Text>
           </View>
         )}
 
@@ -1439,11 +1459,13 @@ export default function GameScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              onPress={() => router.push({ pathname: '/how-to-play', params: { lockDone: 'false' } } as any)}
+              testID="table-menu-btn"
+              accessibilityLabel="Table menu"
+              onPress={() => setMenuOpen(true)}
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
               style={styles.helpBtn}
             >
-              <Text style={styles.helpBtnText}>?</Text>
+              <Text style={[styles.helpBtnText, styles.menuDots]}>⋯</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -1469,11 +1491,7 @@ export default function GameScreen() {
             <View style={styles.statusCluster}>
               <StatusPill
                 label="Trump"
-                value={
-                  gameState.trump_suit
-                    ? `${trumpSymbol} ${gameState.trump_suit.charAt(0).toUpperCase() + gameState.trump_suit.slice(1)}`
-                    : '—'
-                }
+                value={trumpLabel(gameState.trump_suit)}
                 valueStyle={{ color: trumpColor }}
                 primary
               />
@@ -1498,6 +1516,12 @@ export default function GameScreen() {
             style={styles.ovalStage}
             onLayout={(e) => setStageSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
           >
+            <View
+              ref={trickTargetRef}
+              pointerEvents="none"
+              onLayout={measurePlayTarget}
+              style={styles.trickTarget}
+            />
             <DealDeck
               round={gameState.current_round}
               active={
@@ -1508,8 +1532,19 @@ export default function GameScreen() {
               reduceMotion={reduceMotion}
             />
             {stageSize.w > 0 && (() => {
-              const { width: seatW, height: seatH } = seatSize(opponents.length, stageSize.w);
+              const { width: seatW, height: seatH, avatar: seatAvatar } = seatSize(opponents.length, stageSize.w);
               const positions = seatPositions(opponents.length, stageSize.w, stageSize.h, seatW, seatH);
+              const winnerRelative = trickResult
+                ? (trickResult.winner_index - your_index + players.length) % players.length
+                : 0;
+              const winnerOpponent = trickResult
+                ? opponents.findIndex((p) => p.id === players[trickResult.winner_index]?.id)
+                : -1;
+              const collect = collectTarget({
+                winnerRelative,
+                opponentSeat: winnerOpponent >= 0 ? positions[winnerOpponent] : null,
+                seatW, seatH, stageW: stageSize.w, stageH: stageSize.h,
+              });
               return (
                 <>
                   <View
@@ -1538,7 +1573,11 @@ export default function GameScreen() {
                         style={[
                           styles.trickResultCard,
                           {
-                            opacity: trickPop.interpolate({ inputRange: [0, 1], outputRange: [0.1, 1] }),
+                            // The trick pile now sits above this label, so it fades in
+                            // as the cards leave instead of showing through them.
+                            opacity: reduceMotion
+                              ? 1
+                              : trickCollect.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 0, 1] }),
                             transform: [
                               { scale: trickPop.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) },
                             ],
@@ -1549,60 +1588,7 @@ export default function GameScreen() {
                       </Animated.View>
                     )}
 
-                    {displayTrickCards && displayTrickCards.length > 0 ? (
-                      <Animated.View
-                        style={[
-                          styles.trickCards,
-                          trickResult && {
-                            opacity: trickCollect.interpolate({
-                              inputRange: [0, 0.72, 1],
-                              outputRange: [1, 1, 0],
-                            }),
-                            transform: [
-                              {
-                                translateX: trickCollect.interpolate({
-                                  inputRange: [0, 1],
-                                  outputRange: [0, collectToX],
-                                }),
-                              },
-                              {
-                                translateY: trickCollect.interpolate({
-                                  inputRange: [0, 1],
-                                  outputRange: [0, collectToY],
-                                }),
-                              },
-                              {
-                                scale: trickCollect.interpolate({
-                                  inputRange: [0, 0.6, 1],
-                                  outputRange: [1, 1.08, 0.38],
-                                }),
-                              },
-                            ],
-                          },
-                        ]}
-                      >
-                        {displayTrickCards.map((tc: any, i: number) => {
-                          const isWinner = trickResult && tc.player_index === trickResult.winner_index;
-                          return (
-                            <View key={i} style={styles.trickCardWrap}>
-                              <TrickCardEntry
-                                animate={!trickResult && i === displayTrickCards.length - 1}
-                                playerIndex={tc.player_index}
-                                yourIndex={your_index}
-                                playerCount={players.length}
-                              >
-                                <View style={isWinner ? styles.winnerHighlight : undefined}>
-                                  <PlayingCard card={tc.card} size="trick" highlighted={isWinner} />
-                                </View>
-                              </TrickCardEntry>
-                              <Text style={styles.trickCardName}>
-                                {players[tc.player_index]?.name || '?'}
-                              </Text>
-                            </View>
-                          );
-                        })}
-                      </Animated.View>
-                    ) : (
+                    {(!displayTrickCards || displayTrickCards.length === 0) && (
                       <Text style={styles.tableCenterLabel}>
                         {phase === 'bidding'
                           ? isMyTurn
@@ -1627,6 +1613,63 @@ export default function GameScreen() {
                     )}
                   </View>
 
+                  {displayTrickCards && displayTrickCards.length > 0 && (
+                    <View pointerEvents="none" style={styles.trickFlightLayer}>
+                      <Animated.View
+                        style={[
+                          styles.trickCards,
+                          trickResult && {
+                            opacity: trickCollect.interpolate({
+                              inputRange: [0, 0.72, 1],
+                              outputRange: [1, 1, 0],
+                            }),
+                            transform: [
+                              {
+                                translateX: trickCollect.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [0, collect.dx],
+                                }),
+                              },
+                              {
+                                translateY: trickCollect.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [0, collect.dy],
+                                }),
+                              },
+                              {
+                                scale: trickCollect.interpolate({
+                                  inputRange: [0, 0.6, 1],
+                                  outputRange: [1, 1.08, 0.38],
+                                }),
+                              },
+                            ],
+                          },
+                        ]}
+                      >
+                        {displayTrickCards.map((tc: any, i: number) => {
+                          const isWinner = trickResult && tc.player_index === trickResult.winner_index;
+                          return (
+                            <View key={i} style={styles.trickCardWrap}>
+                              <TrickCardEntry
+                                animate={!trickResult && i === displayTrickCards.length - 1 && tc.player_index !== your_index}
+                                playerIndex={tc.player_index}
+                                yourIndex={your_index}
+                                playerCount={players.length}
+                              >
+                                <View style={isWinner ? styles.winnerHighlight : undefined}>
+                                  <PlayingCard card={tc.card} size="trick" highlighted={isWinner} cardStyle={settings.deckStyle} />
+                                </View>
+                              </TrickCardEntry>
+                              <Text style={styles.trickCardName}>
+                                {players[tc.player_index]?.name || '?'}
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </Animated.View>
+                    </View>
+                  )}
+
                   {opponents.map((opp, index) => {
                     const oppIdx = players.findIndex((p) => p.id === opp.id);
                     return (
@@ -1637,6 +1680,11 @@ export default function GameScreen() {
                         isDealer={gameState.dealer_index === oppIdx}
                         phase={phase}
                         style={{ ...positions[index], width: seatW, minHeight: seatH }}
+                        compact={opponents.length >= 6}
+                        avatarSize={seatAvatar}
+                        bidHistory={(gameState.round_history || [])
+                          .filter((rh: any) => rh.scores?.[opp.id])
+                          .map((rh: any) => ({ round: rh.round, bid: rh.scores[opp.id].bid, tricks_won: rh.scores[opp.id].tricks_won }))}
                       />
                     );
                   })}
@@ -1733,13 +1781,22 @@ export default function GameScreen() {
 
           <View style={styles.handDock}>
             <HandDisplay
+              cardStyle={settings.deckStyle}
+              playTarget={playTarget}
+              playResolutionKey={playResolutionKey}
               hand={gameState.your_hand}
               playableIndices={
                 phase === 'playing' && isMyTurn && pendingAction !== 'play_card'
                   ? playableIndices
                   : null
               }
-              onPlayCard={(card) => void sendAction({ action: 'play_card', card }, 'medium')}
+              onPlayCard={(card) => {
+                // HandDisplay hides the card as it is thrown. If the play never
+                // left the device, no server reply will come to unhide it.
+                void sendAction({ action: 'play_card', card }, 'medium').then((sent) => {
+                  if (!sent) setPlayResolutionKey((value) => value + 1);
+                });
+              }}
               phase={phase}
               labelActive={isMyTurn}
             />
@@ -1759,6 +1816,9 @@ export default function GameScreen() {
             currentRound={gameState.current_round}
             totalRounds={gameState.total_rounds}
             restrictedBids={gameState.restricted_bids || []}
+            cardStyle={settings.deckStyle}
+            hapticsEnabled={settings.hapticsOn}
+            turnKey={`${gameState.current_round}-${gameState.current_player_index}`}
             priorBids={players
               .filter((player) => player.has_bid && player.bid !== null)
               .map((player) => ({ id: player.id, name: player.name, bid: player.bid as number }))}
@@ -1883,10 +1943,12 @@ export default function GameScreen() {
                 </Animated.Text>
                 <Text style={styles.bidLockTitle}>All predictions locked!</Text>
                 <Text style={styles.bidLockTotal}>
-                  Total predictions: {totalBids} / {gameState.cards_this_round} wins
+                  {totalBids} predicted for {gameState.cards_this_round} {gameState.cards_this_round === 1 ? 'round' : 'rounds'}
                 </Text>
                 <Text style={[styles.bidLockVerdict, { color: isTightGame ? COLORS.danger : COLORS.info }]}>
-                  {isTightGame ? 'Tight table' : 'Loose table'}
+                  {isTightGame
+                    ? `${totalBids - gameState.cards_this_round} too many`
+                    : `${gameState.cards_this_round - totalBids} to spare`}
                 </Text>
                 <Text style={styles.bidLockExplain}>
                   {isTightGame
@@ -1919,6 +1981,12 @@ export default function GameScreen() {
           visible={chatOpen}
           onClose={() => setChatOpen(false)}
           onSend={sendChat}
+        />
+        <TableMenuSheet
+          visible={menuOpen}
+          onClose={() => setMenuOpen(false)}
+          onHowToPlay={() => router.push({ pathname: '/how-to-play', params: { lockDone: 'false' } } as any)}
+          onLeave={handleLeave}
         />
         {leaveModal}
       </View>
@@ -1985,44 +2053,6 @@ function LeaveOptionsModal({
         </View>
       </View>
     </Modal>
-  );
-}
-
-function ConfigStepper({
-  label,
-  value,
-  max,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  max: number;
-  onChange: (delta: number) => void;
-}) {
-  return (
-    <View style={styles.configRow}>
-      <View style={styles.configRowMeta}>
-        <Text style={styles.configRowLabel}>{label}</Text>
-        <Text style={styles.configRowMax}>max {max}</Text>
-      </View>
-      <View style={styles.stepper}>
-        <TouchableOpacity
-          style={[styles.stepperBtn, value <= 1 && styles.stepperBtnDisabled]}
-          onPress={() => onChange(-1)}
-          disabled={value <= 1}
-        >
-          <Text style={styles.stepperBtnText}>−</Text>
-        </TouchableOpacity>
-        <Text style={styles.stepperValue}>{value}</Text>
-        <TouchableOpacity
-          style={[styles.stepperBtn, value >= max && styles.stepperBtnDisabled]}
-          onPress={() => onChange(1)}
-          disabled={value >= max}
-        >
-          <Text style={styles.stepperBtnText}>+</Text>
-        </TouchableOpacity>
-      </View>
-    </View>
   );
 }
 
@@ -2106,13 +2136,6 @@ const styles = StyleSheet.create({
   },
 
   // === LOBBY ===
-  lobbyWrap: {
-    flexGrow: 1,
-    padding: 24,
-    paddingTop: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   waitingLobbyWrap: {
     flexGrow: 1,
     padding: 24,
@@ -2143,14 +2166,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     textAlign: 'center',
   },
-  disabledPicker: {
-    width: '100%',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    opacity: 0.42,
-    marginBottom: 20,
-  },
   backBtn: {
     position: 'absolute',
     top: 12,
@@ -2161,17 +2176,6 @@ const styles = StyleSheet.create({
   backBtnText: {
     color: COLORS.textSecondary,
     fontSize: 16,
-  },
-  lobbyKickerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginBottom: 8,
-  },
-  lobbyKickerRule: {
-    width: 44,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(212,175,55,0.45)',
   },
   lobbyKicker: {
     color: 'rgba(243,229,171,0.7)',
@@ -2189,74 +2193,6 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(212,175,55,0.3)',
     textShadowOffset: { width: 0, height: 0 },
     textShadowRadius: 16,
-  },
-  roomCodeBox: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.borderAccent,
-    borderRadius: 18,
-    padding: 6,
-    alignItems: 'center',
-    marginBottom: 24,
-    alignSelf: 'stretch',
-    shadowColor: '#000',
-    shadowOpacity: 0.3,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 6,
-  },
-  roomCodeInner: {
-    alignSelf: 'stretch',
-    alignItems: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(212,175,55,0.4)',
-    borderRadius: 13,
-    paddingVertical: 14,
-    paddingHorizontal: 28,
-  },
-  roomCodeLabel: {
-    color: COLORS.textSecondary,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 2,
-    marginBottom: 4,
-  },
-  roomCode: {
-    color: COLORS.gold,
-    fontSize: 40,
-    fontWeight: '900',
-    letterSpacing: 10,
-  },
-  roomCodeHint: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    marginTop: 4,
-  },
-  roomCodeActions: {
-    flexDirection: 'row',
-    gap: 12,
-    marginTop: 10,
-    marginBottom: 8,
-  },
-  roomCodeActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderWidth: 1,
-    borderColor: COLORS.borderAccent,
-    borderRadius: 20,
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    minHeight: 44,
-  },
-  roomCodeActionText: {
-    color: COLORS.gold,
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: 1,
-  },
-  roomCodeActionTextDone: {
-    color: COLORS.success,
   },
   playerCountText: {
     color: COLORS.text,
@@ -2314,87 +2250,11 @@ const styles = StyleSheet.create({
   badgeYou: {
     backgroundColor: 'rgba(212,175,55,0.2)',
   },
-  badgeAway: {
-    backgroundColor: 'rgba(239,68,68,0.18)',
-  },
-  playerItemAway: {
-    opacity: 0.55,
-  },
   badgeText: {
     color: COLORS.goldLight,
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 1,
-  },
-  removeBotBtn: {
-    width: 28,
-    height: 28,
-    marginLeft: 8,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(239,68,68,0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(239,68,68,0.3)',
-  },
-  removeBotText: {
-    color: '#FF8D8D',
-    fontSize: 19,
-    lineHeight: 20,
-    fontWeight: '700',
-  },
-  ghostDealerSection: {
-    width: '100%',
-    marginBottom: 20,
-    padding: 14,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: 'rgba(155,126,255,0.24)',
-    backgroundColor: 'rgba(92,65,160,0.08)',
-  },
-  ghostDealerHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-  },
-  ghostDealerHint: {
-    color: COLORS.textSecondary,
-    fontSize: 10,
-  },
-  botGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  botOption: {
-    flexGrow: 1,
-    flexBasis: '30%',
-    minWidth: 96,
-    borderRadius: 13,
-    paddingHorizontal: 9,
-    paddingVertical: 10,
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.045)',
-    borderWidth: 1,
-    borderColor: COLORS.borderGlass,
-  },
-  botIcon: {
-    fontSize: 22,
-    marginBottom: 4,
-  },
-  botName: {
-    color: COLORS.goldLight,
-    fontSize: 11,
-    fontWeight: '900',
-    textAlign: 'center',
-  },
-  botDesc: {
-    color: COLORS.textSecondary,
-    fontSize: 9,
-    lineHeight: 12,
-    marginTop: 3,
-    textAlign: 'center',
   },
   goldButton: {
     backgroundColor: COLORS.gold,
@@ -2435,8 +2295,8 @@ const styles = StyleSheet.create({
   },
   lobbyReactionWrap: {
     position: 'absolute',
-    right: 20,
-    bottom: 28,
+    right: 16,
+    bottom: 208,
   },
   errorText: {
     color: COLORS.danger,
@@ -2503,10 +2363,11 @@ const styles = StyleSheet.create({
   statusPillPrimary: {
     borderColor: COLORS.borderAccent,
     backgroundColor: 'rgba(212,175,55,0.08)',
-    flexBasis: '46%',
+    flexBasis: 'auto',
+    flexShrink: 0,
   },
   statusPillValuePrimary: {
-    fontSize: 15,
+    fontSize: 14,
   },
   connDot: {
     width: 10,
@@ -2649,6 +2510,14 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
   },
+  trickFlightLayer: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 5,
+    overflow: 'visible',
+  },
+  trickTarget: { position: 'absolute', left: '50%', top: '50%', width: 1, height: 1 },
   ovalStage: {
     flex: 1,
     position: 'relative',
@@ -2705,6 +2574,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  menuDots: { fontSize: 16, letterSpacing: 1, fontWeight: '800' },
   helpBtnText: {
     color: COLORS.textSecondary,
     fontSize: 14,
@@ -2740,77 +2610,6 @@ const styles = StyleSheet.create({
   lobbyChatWrap: {
     width: '100%',
     marginBottom: 20,
-  },
-  paceRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    justifyContent: 'center',
-  },
-  paceChip: {
-    flexGrow: 1,
-    flexBasis: '30%',
-    alignItems: 'center',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: COLORS.borderGlass,
-    backgroundColor: COLORS.surfaceGlass,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    gap: 2,
-  },
-  paceChipSelected: {
-    borderColor: COLORS.gold,
-    backgroundColor: 'rgba(212,175,55,0.12)',
-  },
-  paceChipLabel: {
-    color: COLORS.text,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  paceChipLabelSelected: {
-    color: COLORS.goldLight,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  paceChipDesc: {
-    color: COLORS.textSecondary,
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  soundPackRow: {
-    flexDirection: 'row',
-    gap: 7,
-  },
-  soundPackChip: {
-    flex: 1,
-    minHeight: 58,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: COLORS.borderGlass,
-    backgroundColor: COLORS.surfaceGlass,
-    gap: 3,
-  },
-  soundPackChipSelected: {
-    borderColor: COLORS.gold,
-    backgroundColor: 'rgba(212,175,55,0.12)',
-  },
-  soundPackIcon: {
-    fontSize: 17,
-  },
-  soundPackLabel: {
-    color: COLORS.textSecondary,
-    fontSize: 10,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  soundPackLabelSelected: {
-    color: COLORS.goldLight,
-    fontSize: 10,
-    fontWeight: '900',
-    textAlign: 'center',
   },
   roundEndCountdown: {
     color: COLORS.goldLight,
@@ -3032,11 +2831,158 @@ const styles = StyleSheet.create({
     marginTop: 20,
   },
 
-  // === VARIATION SELECTOR (LOBBY) ===
-  variationSection: {
-    width: '100%',
-    marginBottom: 20,
+  lockedModeCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    alignSelf: 'stretch',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.borderAccent,
+    backgroundColor: 'rgba(0,0,0,0.3)',
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    marginTop: 4,
   },
+  lockedModeSuit: {
+    color: COLORS.goldLight,
+    fontSize: 34,
+    lineHeight: 40,
+    fontFamily: 'serif',
+  },
+  lockedModeMeta: { flex: 1, gap: 2 },
+  lockedModeName: {
+    color: COLORS.text,
+    fontSize: 20,
+    fontWeight: '800',
+  },
+
+  // === LOBBY: TABLE LAYOUT ===
+  lobbyHeader: {
+    height: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+  },
+  lobbyHeaderRight: { flexDirection: 'row', alignItems: 'center' },
+  lobbyHeaderBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lobbyHeaderBtnText: {
+    color: COLORS.textSecondary,
+    fontSize: 26,
+    lineHeight: 30,
+  },
+  roomPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    height: 38,
+    paddingHorizontal: 16,
+    borderRadius: 19,
+    borderWidth: 1,
+    borderColor: COLORS.borderAccent,
+    backgroundColor: COLORS.surfaceGlass,
+  },
+  roomPillLabel: {
+    color: COLORS.textSecondary,
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 1.6,
+  },
+  roomPillCode: {
+    color: COLORS.goldLight,
+    fontSize: 17,
+    fontWeight: '700',
+    letterSpacing: 4,
+  },
+  seatedCount: {
+    color: COLORS.textSecondary,
+    fontSize: 11,
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  lobbyTray: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    gap: 12,
+  },
+  trayChips: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  trayChip: {
+    flex: 1,
+    minHeight: 52,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.borderGlass,
+    backgroundColor: COLORS.surfaceGlass,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    justifyContent: 'center',
+    gap: 3,
+  },
+  trayChipLocked: { opacity: 0.55 },
+  trayChipLabel: {
+    color: COLORS.gold,
+    fontSize: 10,
+    fontWeight: '800',
+    // Tight enough that TABLE TALK stays on one line at 320 wide.
+    letterSpacing: 0.4,
+  },
+  trayChipValue: {
+    color: COLORS.text,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  sheetPrimary: {
+    height: 50,
+    borderRadius: 14,
+    backgroundColor: COLORS.gold,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetPrimaryText: {
+    color: '#10321F',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  sheetDivider: {
+    color: COLORS.textSecondary,
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 2,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  sheetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.borderGlass,
+    backgroundColor: COLORS.surfaceGlass,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 56,
+  },
+  sheetRowSelected: {
+    borderColor: COLORS.gold,
+    backgroundColor: 'rgba(212,175,55,0.12)',
+  },
+  sheetRowIcon: { fontSize: 20 },
+  sheetRowMeta: { flex: 1, gap: 2 },
+  sheetRowTitle: { color: COLORS.text, fontSize: 14, fontWeight: '700' },
+  sheetRowDesc: { color: COLORS.textSecondary, fontSize: 11 },
+  sheetTick: { color: COLORS.gold, fontSize: 16, fontWeight: '800' },
+
+  // === VARIATION SELECTOR (LOBBY) ===
   variationLabel: {
     color: COLORS.textSecondary,
     fontSize: 11,
@@ -3045,117 +2991,10 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     textAlign: 'center',
   },
-  variationGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  variationOption: {
-    flexBasis: '48%',
-    flexGrow: 1,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: COLORS.borderGlass,
-    backgroundColor: COLORS.surfaceGlass,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  variationOptionSelected: {
-    borderColor: COLORS.gold,
-    backgroundColor: 'rgba(212,175,55,0.12)',
-  },
-  variationName: {
-    color: COLORS.text,
-    fontSize: 14,
-    fontWeight: '800',
-    marginBottom: 2,
-  },
-  variationNameSelected: {
-    color: COLORS.goldLight,
-  },
   variationDesc: {
     color: COLORS.textSecondary,
     fontSize: 11,
     fontWeight: '500',
-  },
-  variationReadonly: {
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: COLORS.borderAccent,
-    backgroundColor: COLORS.surfaceGlass,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  modeInfoBtn: { marginTop: 6 },
-  modeInfoText: { color: COLORS.gold, fontSize: 12, fontWeight: '600' },
-  configRows: {
-    marginTop: 10,
-    gap: 8,
-  },
-  configRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: COLORS.borderGlass,
-    backgroundColor: COLORS.surfaceGlass,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 12,
-  },
-  configRowMeta: {
-    flex: 1,
-    minWidth: 0,
-  },
-  configRowLabel: {
-    color: COLORS.text,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  configRowMax: {
-    color: COLORS.textSecondary,
-    fontSize: 11,
-    marginTop: 1,
-  },
-  configReadonlyText: {
-    color: COLORS.goldLight,
-    fontSize: 13,
-    fontWeight: '600',
-    textAlign: 'center',
-    marginTop: 10,
-  },
-  stepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  stepperBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: COLORS.borderAccent,
-    backgroundColor: 'rgba(212,175,55,0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepperBtnDisabled: {
-    opacity: 0.35,
-  },
-  stepperBtnText: {
-    color: COLORS.goldLight,
-    fontSize: 22,
-    fontWeight: '800',
-    lineHeight: 26,
-  },
-  stepperValue: {
-    color: COLORS.text,
-    fontSize: 17,
-    fontWeight: '800',
-    minWidth: 28,
-    textAlign: 'center',
   },
 
   // === TRUMP SELECTION ===

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { seatPositions, seatSize } from '../tableLayout';
+import { seatPositions, seatSize, lobbySeatSize, localSeatPosition, lobbyArcCount } from '../tableLayout';
 
 const overlaps = (a: any, b: any, w: number, h: number) =>
   Math.abs(a.left - b.left) < w && Math.abs(a.top - b.top) < h;
@@ -41,3 +41,50 @@ test('layout is left-right symmetric', () => {
   assert.ok(Math.abs((pos[0].left + 48 - cx) + (pos[3].left + 48 - cx)) < 2);
   assert.ok(Math.abs(pos[0].top - pos[3].top) < 2);
 });
+
+// === LOBBY SEATING ===
+
+test('lobby arc covers every other player plus every free chair', () => {
+  assert.equal(lobbyArcCount(4, 7), 6);  // 3 others + 3 empty
+  assert.equal(lobbyArcCount(7, 7), 6);  // full table, no empties
+  assert.equal(lobbyArcCount(1, 7), 6);  // alone, 6 chairs to fill
+});
+
+test('lobby arc never goes negative or exceeds the cap', () => {
+  assert.equal(lobbyArcCount(0, 7), 6);
+  assert.equal(lobbyArcCount(9, 7), 8); // over-full rooms still seat everyone
+  assert.ok(lobbyArcCount(3, 7) >= 0);
+});
+
+test('lobby chairs shrink once the arc is crowded', () => {
+  assert.ok(lobbySeatSize(6, 360).width < lobbySeatSize(3, 360).width);
+});
+
+test('local chair sits bottom-center and clears the arc seats', () => {
+  const { width, height } = lobbySeatSize(6, 360);
+  const local = localSeatPosition(360, 400, width, height);
+  assert.ok(Math.abs(local.left + width / 2 - 180) < 2, 'not horizontally centered');
+  for (const p of seatPositions(6, 360, 400, width, height)) {
+    assert.ok(!overlaps(local, p, width, height), 'local chair overlaps an arc seat');
+  }
+});
+
+test('local chair stays inside the stage', () => {
+  const { width, height } = lobbySeatSize(6, 360);
+  const local = localSeatPosition(360, 400, width, height);
+  assert.ok(local.left >= -1 && local.left + width <= 361);
+  assert.ok(local.top >= -1 && local.top + height <= 401);
+});
+test('seat avatar shrinks at six or more opponents', () => {
+  assert.equal(seatSize(5, 360).avatar, 24);
+  assert.equal(seatSize(6, 360).avatar, 18);
+});
+
+test('seat height leaves room for a name line', () => {
+  assert.equal(seatSize(4, 360).height, 76);
+});
+
+test('compact seats are shorter so six seats fit a short stage', () => {
+  assert.equal(seatSize(6, 360).height, 68);
+});
+

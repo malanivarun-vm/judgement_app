@@ -1,13 +1,14 @@
 // rn/components/PlayingCard.tsx
 // Drop-in replacement for frontend/components/PlayingCard.tsx
-// New: cardStyle prop ('minimal' | 'pips' | 'foil')
+// cardStyle prop: 'minimal' | 'pips' | 'foil' | 'engraved'
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, TouchableOpacity, Animated,
   StyleSheet, AccessibilityInfo,
 } from 'react-native';
-import { COLORS, SUIT_SYMBOLS, SUIT_COLORS, CARD_SIZES, CardSizeKey, CardStyle } from '../utils/theme';
+import { COLORS, SUIT_SYMBOLS, SUIT_COLORS, CARD_SIZES, CardSizeKey, CardStyle, SERIF } from '../utils/theme';
+import { useSettings } from '../utils/settings';
 
 export interface CardData { suit: string; rank: string; }
 
@@ -45,7 +46,9 @@ const FONT_SIZES: Record<CardSizeKey, { rank: number; suit: number; center: numb
 
 const FACE_CARDS = new Set(['J', 'Q', 'K']);
 
-export default function PlayingCard({ card, size = 'hand', scale = 1, cardStyle = 'minimal', highlighted, dimmed, onPress, disabled }: Props) {
+export default function PlayingCard({ card, size = 'hand', scale = 1, cardStyle, highlighted, dimmed, onPress, disabled }: Props) {
+  const { settings } = useSettings();
+  const effectiveStyle = cardStyle ?? settings.deckStyle;
   const [reduceMotion, setReduceMotion] = useState(false);
   const scaleAnim = useRef(new Animated.Value(1)).current;
   const liftAnim  = useRef(new Animated.Value(0)).current;
@@ -94,9 +97,9 @@ export default function PlayingCard({ card, size = 'hand', scale = 1, cardStyle 
     ]).start();
   };
 
-  const borderColor = highlighted ? COLORS.gold : cardStyle === 'foil' ? 'rgba(212,175,55,0.55)' : 'rgba(210,210,200,0.85)';
-  const borderWidth = (highlighted || cardStyle === 'foil') ? 1.5 : 1;
-  const bgColor     = cardStyle === 'foil' ? '#FFFEF6' : '#FFFFFF';
+  const borderColor = highlighted ? COLORS.gold : effectiveStyle === 'foil' ? 'rgba(212,175,55,0.55)' : 'rgba(210,210,200,0.85)';
+  const borderWidth = (highlighted || effectiveStyle === 'foil') ? 1.5 : 1;
+  const bgColor     = effectiveStyle === 'foil' ? '#FFFEF6' : '#FFFFFF';
 
   return (
     <TouchableOpacity
@@ -133,7 +136,7 @@ export default function PlayingCard({ card, size = 'hand', scale = 1, cardStyle 
         <View style={[styles.shine, { width: dims.width, height: dims.height * 0.4 }]} />
 
         {/* Foil corner marks */}
-        {cardStyle === 'foil' && (
+        {effectiveStyle === 'foil' && (
           <>
             <View style={styles.foilTL} />
             <View style={styles.foilBR} />
@@ -141,7 +144,7 @@ export default function PlayingCard({ card, size = 'hand', scale = 1, cardStyle 
         )}
 
         {/* ── Pips layout ── */}
-        {cardStyle === 'pips' ? (
+        {effectiveStyle === 'pips' ? (
           <>
             {/* Top-left corner */}
             <View style={styles.cornerTL}>
@@ -175,6 +178,30 @@ export default function PlayingCard({ card, size = 'hand', scale = 1, cardStyle 
               })
             )}
           </>
+        ) : effectiveStyle === 'engraved' ? (
+          /* ── Engraved layout: serif corners, ringed centre glyph ── */
+          <View style={styles.minimalInner}>
+            <View>
+              <Text style={[styles.engravedRank, { fontSize: fonts.rank + 1, lineHeight: fonts.rank + 3, color }]}>{card.rank}</Text>
+              <Text style={{ fontSize: fonts.suit - 1, color, lineHeight: fonts.suit + 1 }}>{symbol}</Text>
+            </View>
+            <View style={styles.centerPip}>
+              {isFace ? (
+                <View style={[styles.engravedFrame, { borderColor: color, width: dims.width * 0.5, height: dims.height * 0.36 }]}>
+                  <Text style={[styles.engravedRank, { fontSize: fonts.center * 0.7, lineHeight: fonts.center * 0.8, color }]}>{card.rank}</Text>
+                </View>
+              ) : (
+                <View style={[styles.engravedRing, { borderColor: color, width: fonts.center * 1.35, height: fonts.center * 1.35, borderRadius: fonts.center * 0.675 }]}>
+                  <View style={[styles.engravedHatch, { borderColor: color, borderRadius: fonts.center * 0.6 }]} />
+                  <Text style={{ fontSize: fonts.center * 0.85, color, lineHeight: fonts.center * 1.0 }}>{symbol}</Text>
+                </View>
+              )}
+            </View>
+            <View style={{ transform: [{ rotate: '180deg' }] }}>
+              <Text style={[styles.engravedRank, { fontSize: fonts.rank + 1, lineHeight: fonts.rank + 3, color }]}>{card.rank}</Text>
+              <Text style={{ fontSize: fonts.suit - 1, color, lineHeight: fonts.suit + 1 }}>{symbol}</Text>
+            </View>
+          </View>
         ) : (
           /* ── Minimal / Foil layout ── */
           <View style={styles.minimalInner}>
@@ -230,5 +257,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   centerPip: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  engravedRank: { fontFamily: SERIF, fontWeight: '700' },
+  engravedRing: {
+    borderWidth: 1.2, alignItems: 'center', justifyContent: 'center',
+  },
+  engravedHatch: {
+    position: 'absolute', top: 3, left: 3, right: 3, bottom: 3,
+    borderWidth: 1, borderStyle: 'dashed', opacity: 0.55,
+  },
+  engravedFrame: {
+    borderWidth: 1.2, borderRadius: 3, alignItems: 'center', justifyContent: 'center',
+  },
   rankTxt: { fontWeight: '900', lineHeight: 18 },
 });

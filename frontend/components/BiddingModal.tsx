@@ -4,11 +4,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated, View, Text, TouchableOpacity, StyleSheet,
-  Modal, Platform, AccessibilityInfo, ScrollView,
+  Modal, Platform, AccessibilityInfo, ScrollView, useWindowDimensions,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { COLORS, SUIT_SYMBOLS, CardStyle } from '../utils/theme';
 import PlayingCard, { CardData } from './PlayingCard';
+import { handLayout, HAND_GAP } from '../utils/handLayout';
+import { CARD_SIZES } from '../utils/cardSizes';
+import { firstLegalBid, reconcileBid } from '../utils/bidSelection';
 
 interface BiddingModalProps {
   visible: boolean;
@@ -18,6 +21,9 @@ interface BiddingModalProps {
   currentRound: number;
   totalRounds: number;
   restrictedBids: number[];
+  /** Changes once per prediction turn (round + bidder index). Re-initialises the draft. */
+  turnKey: string;
+  hapticsEnabled?: boolean;
   onPlaceBid: (bid: number) => void;
   cardStyle?: CardStyle;
   /** Seconds left on the server move timer; turns red ≤3s. */
@@ -28,10 +34,11 @@ interface BiddingModalProps {
 
 export default function BiddingModal({
   visible, yourHand, cardsThisRound, trumpSuit,
-  currentRound, totalRounds, restrictedBids, onPlaceBid,
+  currentRound, totalRounds, restrictedBids, turnKey, onPlaceBid,
   cardStyle = 'minimal', secondsLeft = null,
   submitting = false,
   priorBids = [],
+  hapticsEnabled = true,
 }: BiddingModalProps) {
   const [reduceMotion, setReduceMotion] = useState(false);
   const [selectedBid, setSelectedBid]   = useState(0);
@@ -45,16 +52,24 @@ export default function BiddingModal({
   const trumpSymbol = trumpSuit ? SUIT_SYMBOLS[trumpSuit] || '' : '';
   const trumpColor  = trumpSuit === 'hearts' || trumpSuit === 'diamonds' ? COLORS.suitRed : '#FFFFFF';
 
-  const cardSize = yourHand.length > 8 ? 'small' : 'bid';
+  const { width } = useWindowDimensions();
+  // overlay padding 16+16, sheet maxWidth 380, sheet padding 16+16
+  const previewWidth = Math.min(width - 32, 380) - 32;
+  const preview = handLayout(yourHand.length, previewWidth);
+  const previewMaxHeight = Math.min(
+    preview.rows * Math.round(CARD_SIZES.hand.height * preview.scale) + (preview.rows - 1) * HAND_GAP + 12,
+    210,
+  );
 
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => {});
   }, []);
 
+  // Init once per prediction turn. `restrictedBids` is deliberately NOT a
+  // dependency: room snapshots replace that array on every packet.
   useEffect(() => {
     if (!visible) return;
-    const first = bidOptions.find(b => !restrictedSet.has(b)) ?? 0;
-    setSelectedBid(first);
+    setSelectedBid(firstLegalBid(cardsThisRound, restrictedBids));
     if (reduceMotion) {
       entrance.setValue(1);
       return;
@@ -66,7 +81,13 @@ export default function BiddingModal({
       bounciness: 7,
       useNativeDriver: true,
     }).start();
-  }, [visible, bidOptions, entrance, reduceMotion, restrictedSet]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, turnKey, cardsThisRound, entrance, reduceMotion]);
+
+  // Only move the draft when it has become illegal.
+  useEffect(() => {
+    setSelectedBid((current) => reconcileBid(current, cardsThisRound, restrictedBids));
+  }, [restrictedSet, cardsThisRound, restrictedBids]);
 
   const animateBid = () => {
     if (reduceMotion) return;
@@ -80,6 +101,7 @@ export default function BiddingModal({
   };
 
   const haptic = async (kind: 'selection' | 'medium') => {
+    if (!hapticsEnabled) return;
     try {
       if (kind === 'selection') {
         await Haptics.selectionAsync();
@@ -145,7 +167,7 @@ export default function BiddingModal({
             Your hand · {yourHand.length} cards
           </Text>
           <ScrollView
-            style={styles.handScroll}
+            style={[styles.handScroll, { maxHeight: previewMaxHeight }]}
             contentContainerStyle={styles.handGrid}
             showsVerticalScrollIndicator={false}
             nestedScrollEnabled
@@ -153,7 +175,7 @@ export default function BiddingModal({
             {yourHand.map((c, i) => (
               <PlayingCard
                 key={`${c.rank}-${c.suit}-${i}`}
-                card={c} size={cardSize} cardStyle={cardStyle} disabled
+                card={c} size="hand" scale={preview.scale} cardStyle={cardStyle} disabled
               />
             ))}
           </ScrollView>
@@ -291,7 +313,7 @@ const styles = StyleSheet.create({
     borderRadius: 26,
     borderWidth: 1,
     borderColor: 'rgba(212,175,55,0.28)',
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingTop: 20,
     paddingBottom: 26,
     shadowColor: '#000',
@@ -306,10 +328,10 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary, fontSize: 10, fontWeight: '800',
     letterSpacing: 1.4, textTransform: 'uppercase', marginBottom: 8,
   },
-  handScroll: { maxHeight: 180 },
+  handScroll: {},
   handGrid: {
     flexDirection: 'row', flexWrap: 'wrap',
-    gap: 5, justifyContent: 'center', paddingTop: 4, paddingBottom: 8,
+    gap: HAND_GAP, justifyContent: 'center', paddingTop: 4, paddingBottom: 8,
   },
 
   divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginVertical: 16 },

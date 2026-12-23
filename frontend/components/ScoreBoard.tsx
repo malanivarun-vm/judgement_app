@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, ScrollView, StyleSheet } from 'react-native';
 import { COLORS, SUIT_SYMBOLS } from '../utils/theme';
 import AnimatedScore from './AnimatedScore';
+import { rankPlayers } from '../utils/standings';
 
 interface RoundHistory {
   round: number;
@@ -28,8 +29,14 @@ export default function ScoreBoard({ roundHistory, players, currentRound }: Scor
   }
 
   const lastRound = roundHistory[roundHistory.length - 1];
-  const sortedPlayers = [...players].sort((a, b) => b.total_score - a.total_score);
-  const leader = sortedPlayers[0];
+  const ranked = rankPlayers(players);
+  const leaders = ranked.filter((r) => r.rank === 1).map((r) => r.player);
+  const leaderIds = new Set(leaders.map((l) => l.id));
+  const leaderValue = leaders.length === 0
+    ? '—'
+    : leaders.length === 1
+      ? `${leaders[0].name} • ${leaders[0].total_score}`
+      : `${leaders.map((l) => l.name).join(' & ')} • ${leaders[0].total_score}`;
 
   return (
     <View style={styles.container}>
@@ -47,7 +54,7 @@ export default function ScoreBoard({ roundHistory, players, currentRound }: Scor
       </View>
 
       <View style={styles.summaryRow}>
-        <SummaryChip label="Leader" value={`${leader?.name || '—'} ${leader ? `• ${leader.total_score}` : ''}`} />
+        <SummaryChip label={leaders.length > 1 ? 'Shared lead' : 'Leader'} value={leaderValue} />
         <SummaryChip label="Perfect predictions" value={String(countPerfectBids(lastRound, players))} />
       </View>
 
@@ -70,7 +77,7 @@ export default function ScoreBoard({ roundHistory, players, currentRound }: Scor
                 styles.row,
                 index % 2 === 0 && styles.rowAlt,
                 success && styles.rowSuccess,
-                p.id === leader?.id && styles.rowFirst,
+                leaderIds.has(p.id) && styles.rowFirst,
               ]}
             >
               <Text style={[styles.cell, styles.nameCol]} numberOfLines={1}>

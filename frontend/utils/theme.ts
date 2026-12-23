@@ -1,15 +1,10 @@
+import { Platform } from 'react-native';
 import { CORE_COLORS } from './colorTokens';
+import type { DeckStyle as _DeckStyle } from './deckStyles';
+
+export { SUIT_SYMBOLS } from './suits';
 
 export const COLORS = CORE_COLORS;
-
-// ︎ = VARIATION SELECTOR-15: forces text presentation so OEM emoji
-// fonts don't substitute colored emoji glyphs for the suit characters.
-export const SUIT_SYMBOLS: Record<string, string> = {
-  hearts: '♥︎',
-  diamonds: '♦︎',
-  spades: '♠︎',
-  clubs: '♣︎',
-};
 
 export const SUIT_COLORS: Record<string, string> = {
   hearts:   COLORS.suitRed,
@@ -25,19 +20,12 @@ export const SUIT_DISPLAY_COLORS: Record<string, string> = {
   clubs:    '#FFFFFF',
 };
 
-export const CARD_SIZES = {
-  hand:  { width: 52, height: 74  },
-  trick: { width: 44, height: 62  },
-  small: { width: 32, height: 46  },
-  bid:   { width: 44, height: 62  },
-} as const;
+export { CARD_SIZES } from './cardSizes';
+export type { CardSizeKey } from './cardSizes';
 
-export type CardSizeKey = keyof typeof CARD_SIZES;
-
-/** minimal — rank + large center pip
- *  pips    — real pip positions per rank
- *  foil    — warm cream tint + gold border frame */
-export type CardStyle = 'minimal' | 'pips' | 'foil';
+export type { DeckStyle } from './deckStyles';
+/** @deprecated Use DeckStyle. Kept so existing callers compile. */
+export type CardStyle = _DeckStyle;
 
 // Load via expo-font or @expo-google-fonts in _layout.tsx
 export const FONTS = {
@@ -50,7 +38,6 @@ export const FONTS = {
 
 // Cinematic display serif for the casino-luxe look (wordmarks, overlay
 // titles). System serif stacks — zero extra font payload on any platform.
-import { Platform } from 'react-native';
 
 export const SERIF = Platform.select({
   web: 'Georgia, "Palatino Linotype", "Book Antiqua", "Times New Roman", serif',

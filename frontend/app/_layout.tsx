@@ -12,6 +12,7 @@ import {
   DMSans_400Regular,
   DMSans_600SemiBold,
 } from '@expo-google-fonts/dm-sans';
+import { SettingsProvider } from '../utils/settings';
 import { JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono';
 
 // Cap OS font scaling so user font-size settings can't break fixed layouts.
@@ -46,7 +47,7 @@ export default function RootLayout() {
   if (!fontsLoaded) return null;
 
   return (
-    <>
+    <SettingsProvider>
       <StatusBar style="light" />
       <Stack screenOptions={{ headerShown: false, animation: 'fade' }}>
         <Stack.Screen name="index" />
@@ -56,6 +57,6 @@ export default function RootLayout() {
         <Stack.Screen name="game-modes/[modeKey]" />
       </Stack>
       <InstallBanner />
-    </>
+    </SettingsProvider>
   );
 }

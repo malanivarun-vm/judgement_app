@@ -23,6 +23,9 @@ import { TITLE_NAMES, titleFontSize } from '../utils/titleFont';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { parseRoomCodeParam } from '../utils/share';
 import { requireBackendUrl } from '../utils/backend';
+import { Ionicons } from '@expo/vector-icons';
+import SettingsSheet from '../components/SettingsSheet';
+import { useSettings } from '../utils/settings';
 
 const STATUSBAR_HEIGHT = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 0;
 
@@ -92,6 +95,8 @@ export default function HomeScreen() {
   const [roomCode, setRoomCode] = useState('');
   const [loadingAction, setLoadingAction] = useState<'create' | 'join' | null>(null);
   const [error, setError] = useState('');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const { settings } = useSettings();
   const [reduceMotion, setReduceMotion] = useState(false);
   const floatAnim = useRef(new Animated.Value(0)).current;
   const entryAnim = useRef(new Animated.Value(0)).current;
@@ -152,6 +157,7 @@ export default function HomeScreen() {
   }, [floatAnim, reduceMotion]);
 
   const fireHaptic = async (kind: 'selection' | 'medium') => {
+    if (!settings.hapticsOn) return;
     try {
       if (kind === 'selection') {
         await Haptics.selectionAsync();
@@ -255,6 +261,16 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
+      <TouchableOpacity
+        testID="settings-gear"
+        accessibilityLabel="Settings"
+        onPress={() => { setSettingsOpen(true); void fireHaptic('selection'); }}
+        style={styles.gearBtn}
+        hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+      >
+        <Ionicons name="settings-outline" size={22} color={COLORS.goldLight} />
+      </TouchableOpacity>
+      <SettingsSheet visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <KeyboardAvoidingView
         style={styles.keyboard}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -458,7 +474,7 @@ export default function HomeScreen() {
           </Animated.View>
 
           <View style={[styles.actionRow, isNarrow && styles.actionRowNarrow]}>
-            <View style={styles.actionCreate}>
+            <View style={[styles.actionCreate, isNarrow && styles.actionSectionNarrow]}>
               <Text style={styles.sectionLabel}>Create a room</Text>
               <TouchableOpacity
                 testID="create-room-btn"
@@ -477,7 +493,7 @@ export default function HomeScreen() {
 
             <View style={[styles.actionDivider, isNarrow && styles.actionDividerNarrow]} />
 
-            <View style={styles.actionJoin}>
+            <View style={[styles.actionJoin, isNarrow && styles.actionSectionNarrow]}>
               <Text style={styles.sectionLabel}>Have a code?</Text>
               <TextInput
                 testID="room-code-input"
@@ -662,6 +678,28 @@ const styles = StyleSheet.create({
     flex: 1,
     padding: 14,
     paddingBottom: 18,
+  },
+  gearBtn: {
+    position: 'absolute',
+    top: STATUSBAR_HEIGHT + 10,
+    right: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    borderWidth: 1,
+    borderColor: COLORS.borderGlass,
+    zIndex: 30,
+  },
+  actionSectionNarrow: {
+    // Not `flex: 0`: react-native-web expands that to a zero basis, which
+    // collapses the stacked sections onto each other.
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
+    width: '100%',
   },
   actionDivider: {
     width: 1,
